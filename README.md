@@ -40,7 +40,7 @@ Settings are in the pause menu > Settings > mimi's emotes (last one in the list)
 **Controller last emote button:** same thing for controller, not set by default
 
 ## How to install
-Drop mimis-emotes.asi in your mods folder, In VODKA that's Mods > Folders > Open folder. Start the game and you're done!
+Unzip it and drop mimis-emotes.asi in your mods folder, In VODKA that's Mods > Folders > Open folder. Start the game and you're done!
 
 ## How to use
 Hold Tab, press Q until you're on EMOTES, then pick one. Press Z to stop
