@@ -1,4 +1,4 @@
-# CustomAnim recovery
+# CustomAnim source
 
 This folder contains buildable C++ source for inspecting and sampling the EWAN clips used by Mimi’s Emotes. It does not require CustomAnim, VISE, the game, or any bundled clips. The original CustomAnim source has not been located. This project does not produce a game-loadable ASI.
 
