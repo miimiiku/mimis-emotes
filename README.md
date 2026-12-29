@@ -71,5 +71,43 @@ Close the game, then delete mimis-emotes.asi and the mimis-emotes folder next to
 
 Older versions are in [Releases](../../releases)
 
+How to build and check it: [BUILDING.md](BUILDING.md). The 1.0 and 1.1.0 source and the animation player were rebuilt from the released files
+
 ## Credits
-39 emotes from BadAssEmotes by MetrosexualFruitcake and team. Songs and dances belong to their owners
+160 emotes. Where they come from:
+
+| From | Emotes |
+| --- | --- |
+| **Fortnite** by Epic Games | 153 |
+| **Friday the 13th: The Game** by IllFonic and Gun Media | 1 (California Girls, the "shake it" emote) |
+| **Guilty Gear** by Arc System Works | 1 (Jack-O Pose) |
+| **ME!ME!ME!**, a music video by TeddyLoid, daoko and Studio Khara | 1 (MEMEME) |
+| From the BadAssEmotes pack, original source not known | 4 (Markiplier, Penguin, Thanos, Thicc) |
+
+39 of the 160 were taken from [BadAssEmotes](https://github.com/ToastedOven/BadAssEmotes) 1.11.1 by MetrosexualFruitcake and team (GPL-3.0). Only the animations and audio, changed to work in this mod, none of its code. Their credits: Nunchuk (coding), Violet WWISEman (emotes and audio), dgosling and Unsaved Trash (emote ripping), Brynzananas (emotes and coding)
+
+Not made or endorsed by any of these games, companies or creators, or by Rockstar Games. The songs belong to their artists and labels, the dances to their creators
+
+If something here is yours and the credit is wrong or missing, open an [issue](../../issues) and it gets fixed
+
+<details>
+<summary>Every emote and where it comes from</summary>
+
+**Fortnite, taken from BadAssEmotes (33):** Don't Start Now, Dream Feet, Droop, Extraterrestrial, Fancy Feet, Fast Flex, Feel The Flow, Flamenco, Frolic, Heel Click Breakdown, I'm a Mystery, In Ha Mood, Infectious, Infinidab, It's Dynamite, Laid Back Shuffle, Nana Nana, Never Gonna, No Tears, Old School, Paws & Claws, Phone It In, Point & Strut, Rap Monster, Real Slim Shady, Renegade, Savage, Ska-stra-terrestrial, Spring Loaded, Strut, Summertime, Switchstep, Toosie
+
+**Fortnite, the rest (120):** 360, All I Want For Christmas Is You, Alley Hangout, Ambitious, Attraction, Back On 74, BB Belt, Bed Chem, Best Mates, Billy Bounce, Blinding Lights, Boney Bounce, Bratty, Bring It Around, Bust a Move, Bye Bye Bye, Caffeinated, Chase Me Down, Classy, Copines, Crabby, Crackdown, Cupid's Arrow, Dance Moves, Dance Therapy, Desirable, Dimensional, Dirtbike Challenge, Disco (Surf Curse), Drippin' Flavor, Eagle, Electro Shuffle, Electro Swing, Empty Out Your Pockets, Everybody Loves Me, Fandangle, Fishy Flourish, Floss, Forget Me Not, Freestylin', Fresh, Fright Funk, Full Tilt, Gangnam Style, Get Griddy, Glitter, Go Cat Go, Go Mufasa, Groove Destroyer, Groove Jam, Hellfire Dance, Hooray, Humble, Hype, Intensity, Jabba Switchway, Jake Bug Dance, Jubi Slide, Knee Slapper, Laugh It Up, Leave The Door Open, Let's Get It Started, Lil Treat, Line Dancin', Llama Bell, Lucid Dreams, Lunar Party, Mantra, Maximum Bounce, Miku Beam, Miku Live, Mine, Ninja Style, Nuthin But A G Thang, Oh Shhh, Orange Justice, Peaceful Hips, Poki, Pop Lock, Popular Vibe, Rain Check, Rambunctious, Reanimated, Rebellious, Riches, Robot, Rollie, Rushin' Around, Say So, Scenario, Shake It Up, Shimmy Wiggle, Slitherin, Smooth Moves, Snoop's Walk, Soar Above, Socks, Squash & Stretch, Squat Kick, Stargazing, Starlit, Stay Afloat, Stuck, Surfin' Bird, Swagger Strut, Swole Cat, Take The L, Taste, The Macarena, The Spark, The Squabble, The Viper, Timeless, Touch, True Heart, What You Want, Worm, XO (Only If You Say Yes), You're a Winner, Zany
+
+**Friday the 13th: The Game (1):** California Girls
+
+**Guilty Gear, taken from BadAssEmotes (1):** Jack-O Pose
+
+**ME!ME!ME! music video, taken from BadAssEmotes (1):** MEMEME
+
+**Source not known, taken from BadAssEmotes (4):** Markiplier, Penguin, Thanos, Thicc
+
+</details>
+
+MP3 player: [minimp3](https://github.com/lieff/minimp3) (CC0)
+
+## License
+This mod is under the GNU GPL v3, see [LICENSE](LICENSE). That can't cover the songs, dances and game parts that belong to other people, those stay theirs
