@@ -224,29 +224,39 @@ typedef u64 (*TickFn)(void*, float); static TickFn o_tick;
 static u64 h_tick(void* s, float dt) { u64 r = o_tick(s, dt); rt_apply(); return r; }
 // In normal play the game does not use that tick. It runs the same steps in phases: job 0x4BD630 locks every UI host, calls 0x22AFB40(root, 1), unlocks.
 typedef void (*PhaseFn)(void*, u32); static PhaseFn o_phase;
-static void h_phase(void* root, u32 mask) { o_phase(root, mask); if (mask & 1) rt_apply(); }
+static volatile LONG g_ran = 0;                         // how often the game came by
+static void h_phase(void* root, u32 mask) { o_phase(root, mask); if (mask & 1) { ++g_ran; rt_apply(); } }
 static bool swap(u64 from, u64 to) {
   u64* p = (u64*)(G + G_TICK); DWORD q; if (*p != from || !VirtualProtect(p, 8, PAGE_READWRITE, &q)) return false;
   bool ok = InterlockedCompareExchange64((volatile LONG64*)p, (LONG64)to, (LONG64)from) == (LONG64)from; VirtualProtect(p, 8, q, &q); return ok;
 }
-static bool sig(u32 r, const char* b, int n) { return gm::same(r, b, n); }
+static bool sig(u32 r, const char* b, int n) { return gm::same(r, b, n) || gm::sure(r); }
 static bool copy(char* d, const char* s) { size_t n = s ? strlen(s) : 0; if (n > 95) { n = 95; while (n && ((u8)s[n] & 0xC0) == 0x80) n--; } const bool diff = strlen(d) != n || memcmp(d, s ? s : "", n); if (diff) { memcpy(d, s ? s : "", n); d[n] = 0; } return diff; }   // true = it was different
 template <class T> static bool put(T& d, T v) { if (d == v) return false; d = v; return true; }
 static void changed(bool c) { if (c) InterlockedIncrement(&g_gen); }
 struct Lock { Lock() { EnterCriticalSection(&g_cs); } ~Lock() { LeaveCriticalSection(&g_cs); } };
 }  // namespace rt
 
+static bool phase_in() {                                 // without it our page is never drawn in normal play
+  using namespace rt; if (o_phase) return true; typedef int (*HookFn)(u32, const u8*, u32, void*, void**); static const u8 P[7] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20};
+  HMODULE m = one::host(); HookFn hk = m ? (HookFn)(void*)GetProcAddress(m, "EmoteHost_Hook") : nullptr;
+  if (!hk || !AT(0x22AFB40) || !hk(AT(0x22AFB40), P, 7, (void*)h_phase, (void**)&o_phase)) o_phase = nullptr; return o_phase != nullptr;
+}
+// The wheel is open and our page is not found. Puts into words why; true = something was done about it.
+static bool RT_retry(char* o, size_t n) {
+  using namespace rt; static LONG was = -1; static bool once = false; if (!o_phase) { const bool in = phase_in(); snprintf(o, n, "the drawing hook was not in%s", in ? ", it is now" : ""); return in; }
+  const LONG ran = g_ran; if (ran == was && !once) { static const u8 P[7] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20}; u8 b[7]; const u32 r = AT(0x22AFB40); once = true;
+    if (r && sr::read((u64)G + r, b, 7) && !memcmp(b, P, 7)) { o_phase = nullptr; const bool in = phase_in(); snprintf(o, n, "somebody took the drawing hook out%s", in ? ", it is back" : ""); return in; } }      // the game's own code stands there again
+  const bool still_ = ran == was; was = ran; u8* h = host_of_wheel(); u8* v = h ? view_of(h) : nullptr;
+  snprintf(o, n, "%s, %s, tab %d", still_ ? "the drawing hook is never called" : "the drawing hook runs", !h ? "the wheel's place is not found" : !v ? "it has no view" : g_bad == v ? "the view is not ours or was changed" : "the view was not looked at", int(g_stock)); return false;
+}
 static bool RT_install(void* exe) {
   using namespace rt; if (o_tick) return true; G = (u8*)exe; if (!G || !okp(G, 0x400)) return false;
   if (!gm::all(F_VISIBLE, F_ALPHA, F_TEXT, F_STRDUP, F_FREE, F_DIRTY, F_LOCK, F_UNLOCK, G_HOSTS, G_TICK, F_TICK, V_GRID, V_GRID2, V_MOVIE, V_SCREEN, V_SUB, V_SAFE, V_BOX, V_PANEL, V_STACK, V_RADIAL, V_TRAP, V_TEXT, V_RECT, V_PATH)) return false;
   if (!sig(F_VISIBLE, "\x56\x48\x83\xEC\x20\x38\x91\x54\x01", 9) || !sig(F_ALPHA, "\x56\x48\x83\xEC\x20\x38\x91\x57\x01", 9) || !sig(F_TEXT, "\x56\x48\x83\xEC\x20\x48\x89\xCE\xE8", 9)) return false;
 
   if (!g_cs_ok) { InitializeCriticalSection(&g_cs); g_cs_ok = true; }
-  if (!o_phase) {
-    typedef int (*HookFn)(u32, const u8*, u32, void*, void**); static const u8 P[7] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20};
-    HMODULE m = one::host(); HookFn hk = m ? (HookFn)(void*)GetProcAddress(m, "EmoteHost_Hook") : nullptr;
-    if (!hk || !AT(0x22AFB40) || !hk(AT(0x22AFB40), P, 7, (void*)h_phase, (void**)&o_phase)) o_phase = nullptr;
-  }
+  phase_in();
   o_tick = (TickFn)(G + F_TICK); if (!swap((u64)o_tick, (u64)h_tick)) { o_tick = nullptr; return false; } return true;
 }
 static bool RT_attach() {                                // through EmoteHost.asi: false until the game image is in place, so call it every tick until true

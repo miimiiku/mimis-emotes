@@ -39,7 +39,7 @@ bool put_file(const std::wstring& to, const std::string& want) {         // ther
 const char* const kSettings =
     "[EmoteWheel]\r\n; Most of these are in the game: pause menu, Settings, mimi's emotes\r\n"
     "; song volume 0-100\r\nvolume=40\r\n; how fast emotes and their songs play, 50-150 per cent\r\nspeed=100\r\n; 1 = slide around while emoting, 0 = moving stops the emote\r\nmove_while_emoting=1\r\n; 1 = show the props of emotes, 0 = no props\r\nprops=1\r\n"
-    "; 1 = people nearby do the emote you do\r\nnpc_copy=0\r\n; 1 = everyone nearby does a random emote of their own\r\nnpc_random=0\r\n; the same two for animals\r\nanimal_copy=0\r\nanimal_random=0\r\n"
+    "; 1 = people nearby do the emote you do\r\nnpc_copy=0\r\n; 1 = everyone nearby does a random emote of their own\r\nnpc_random=0\r\n; the same two for animals\r\nanimal_copy=0\r\nanimal_random=0\r\n; 1 = people near you react to your emote: they cheer and dance along, a few get angry\r\nnpc_react=0\r\n"
     "; stop key and controller button\r\nstop_key=90\r\nstop_pad=8192\r\n; key and controller button that play the last emote again, 0 = not set\r\nlast_emote_key=0\r\nlast_emote_pad=0\r\n; how bright the blue light of I'm a Mystery is, 0 = off\r\nglow_light=30\r\n; 1 = write down much more in log.txt, for finding problems\r\nlog=0\r\n";
 bool begin(HMODULE me) {
     if (!g_data.empty()) return !*g_why; g_me = me;

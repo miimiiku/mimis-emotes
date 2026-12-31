@@ -62,7 +62,7 @@ long long now_ms() { return static_cast<long long>(GetTickCount64()); }
 struct Emote { std::wstring name, sound; std::string file; };
 std::mutex g_mu;                 // guards g_list
 std::vector<Emote> g_list;
-std::atomic<int> g_list_gen{0}, g_count{0}, g_volume_pct{40}, g_move{1}, g_stop_key{'Z'}, g_stop_pad{8192}, g_speed_pct{100}, g_props{1}, g_npc_copy{0}, g_npc_random{0}, g_animal_copy{0}, g_animal_random{0}, g_again_key{0}, g_again_pad{0}, g_last{-1};   // g_again_*: play the last emote again, 0 = not set. g_last: its place in the list.  // g_move: walking around does not stop the emote
+std::atomic<int> g_list_gen{0}, g_count{0}, g_volume_pct{40}, g_move{1}, g_stop_key{'Z'}, g_stop_pad{8192}, g_speed_pct{100}, g_props{1}, g_npc_copy{0}, g_npc_random{0}, g_animal_copy{0}, g_animal_random{0}, g_npc_react{0}, g_again_key{0}, g_again_pad{0}, g_last{-1};   // g_again_*: play the last emote again, 0 = not set. g_last: its place in the list.  // g_move: walking around does not stop the emote
 
 std::wstring widen(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
@@ -105,13 +105,13 @@ void load_settings() {
     g_speed_pct = std::max(50, std::min(150, setting(L"speed", 100)));      // the dance and its song, per cent
     g_move = setting(L"move_while_emoting", 1) != 0;
     g_props = setting(L"props", 1) != 0;
-    g_npc_copy = setting(L"npc_copy", 0) != 0; g_npc_random = setting(L"npc_random", 0) != 0; g_animal_copy = setting(L"animal_copy", 0) != 0; g_animal_random = setting(L"animal_random", 0) != 0;      // npc.inc
+    g_npc_copy = setting(L"npc_copy", 0) != 0; g_npc_random = setting(L"npc_random", 0) != 0; g_animal_copy = setting(L"animal_copy", 0) != 0; g_animal_random = setting(L"animal_random", 0) != 0; g_npc_react = setting(L"npc_react", 0) != 0; if (g_npc_react) g_npc_copy = g_npc_random = 0;      // one or the other      // npc.inc
     g_stop_key = setting(L"stop_key", 'Z');                     // Windows key codes, one a byte, 90 = Z
     g_again_key = setting(L"last_emote_key", 0); g_again_pad = setting(L"last_emote_pad", 0);
     g_stop_pad = setting(L"stop_pad", int(pk::LEFT));           // controller buttons, one bit each. D-pad left
 }
 DWORD WINAPI save_thread(LPVOID) {                              // writes down what was changed on our Settings page, once it rests
-    struct { const wchar_t* k; std::atomic<int>* v; int saved, last; } S[] = {{L"volume", &g_volume_pct, 0, 0}, {L"move_while_emoting", &g_move, 0, 0}, {L"stop_key", &g_stop_key, 0, 0}, {L"stop_pad", &g_stop_pad, 0, 0}, {L"speed", &g_speed_pct, 0, 0}, {L"props", &g_props, 0, 0}, {L"npc_copy", &g_npc_copy, 0, 0}, {L"npc_random", &g_npc_random, 0, 0}, {L"animal_copy", &g_animal_copy, 0, 0}, {L"animal_random", &g_animal_random, 0, 0}, {L"last_emote_key", &g_again_key, 0, 0}, {L"last_emote_pad", &g_again_pad, 0, 0}};
+    struct { const wchar_t* k; std::atomic<int>* v; int saved, last; } S[] = {{L"volume", &g_volume_pct, 0, 0}, {L"move_while_emoting", &g_move, 0, 0}, {L"stop_key", &g_stop_key, 0, 0}, {L"stop_pad", &g_stop_pad, 0, 0}, {L"speed", &g_speed_pct, 0, 0}, {L"props", &g_props, 0, 0}, {L"npc_copy", &g_npc_copy, 0, 0}, {L"npc_random", &g_npc_random, 0, 0}, {L"animal_copy", &g_animal_copy, 0, 0}, {L"animal_random", &g_animal_random, 0, 0}, {L"npc_react", &g_npc_react, 0, 0}, {L"last_emote_key", &g_again_key, 0, 0}, {L"last_emote_pad", &g_again_pad, 0, 0}};
     for (auto& s : S) s.saved = s.last = s.v->load(); int last = g_last;
     for (bool stop = false; !stop;) {
         WaitForSingleObject(g_save, INFINITE); stop = g_stop.load();
@@ -321,6 +321,7 @@ DWORD WINAPI sound_thread(LPVOID) {
         if (changed) {
             close(); pp.base = -1; still = false; spot = 0; pcm = Pcm(); std::vector<uint8_t>().swap(file);
             if (!path.empty()) {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);      // a tenth of a second of work, but behind the game's own threads it took up to 1.5 s and the song came late
                 const bool ok = read_all(path, file) && decode(pcm);
                 if (!ok || pcm.s.empty() || pcm.ch < 1 || pcm.ch > 2 || pcm.hz < 8000 || pcm.hz > 192000) { mlog("can't read that sound file"); pcm = Pcm(); file.clear(); }
                 else {
@@ -328,6 +329,7 @@ DWORD WINAPI sound_thread(LPVOID) {
                     const MMRESULT e = play(0);
                     if (e) { mlog("sound would not play (%u)", unsigned(e)); pcm = Pcm(); } else mlog("sound playing, %.1f s loop", double(pcm.s.size()) / pcm.ch / pcm.hz);
                 }
+                if (!pp.out) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
             }
         }
         if (!pcm.s.empty()) {
@@ -405,6 +407,7 @@ bool nw_on_foot() { Call p; if (!p.run(n_ped) || p.c.return_count < 2) return fa
 #include "props.inc"             // Among Us characters, rings of light
 std::string g_file;                                             // the emote that plays
 #include "npc.inc"               // people nearby dance too
+#include "react.inc"             // and react to it
 #include "guns.inc"              // aiming and shooting while you dance
 void show_props() {                                             // "Show props" was switched
     static int was = 1; const int now = g_props; if (now == was || mm::paused()) return; was = now;
@@ -418,7 +421,7 @@ bool again() {                                                  // the "last emo
     return hit && !g_playing && g_last >= 0 && !nw_seen && !mm::paused() && !pausenative::pause_listening() && game_in_front();      // not with the wheel or a menu up
 }
 void VISE_CALL on_tick(void*, double dt) {
-    nw_tick(); pk::want(g_playing || nw_seen || g_again_pad.load(std::memory_order_relaxed) || pausenative::pause_listening()); pausenative::pause_poll(); mm::pace(g_speed_pct); show_props(); npc::tick(dt); const long long ms = now_ms(); g_last_tick = ms;
+    nw_tick(); pk::want(g_playing || nw_seen || g_again_pad.load(std::memory_order_relaxed) || pausenative::pause_listening()); pausenative::pause_poll(); mm::pace(g_speed_pct); show_props(); npc::tick(dt); react::tick(dt); const long long ms = now_ms(); g_last_tick = ms;
     if (again()) { int none = -1; if (g_picked.compare_exchange_strong(none, g_last.load())) mlog("the last emote again"); }
     const int pick = g_picked.load(std::memory_order_relaxed) < 0 ? -1 : g_picked.exchange(-1); const bool props = pp::busy();
     if (pick < 0 && !g_playing && !props) return;               // most of the time: done
@@ -438,6 +441,8 @@ void VISE_CALL on_tick(void*, double dt) {
         if (((k && !kwas) || (p && !pwas)) && !frozen && g_playing && front) stop = true;
         kwas = k; pwas = p || !g_playing;
     }
+    static bool ewas = true, enter = false;                     // the button for getting into a car: F, Triangle or Y. It ends the emote with "Slide while emoting" too, so the way to the car is free
+    { const bool d = front && (key_down('F') || (pad.held & pk::Y)); enter = d && !ewas && g_playing && !frozen && !held && !nw_seen && g_age > 0.4; ewas = d || !front || frozen || nw_seen; }
     if (held && !frozen && ms - esc > 600 && !moves) held = false;
     if (g_playing && !frozen) {
         g_age += dt;
@@ -446,7 +451,7 @@ void VISE_CALL on_tick(void*, double dt) {
         const int st = a_state(); if (st == 1) { g_seen = true; g_lost = 0; } else g_lost += dt;
         const char* why = nullptr;                              // with "Slide while emoting" only these end it: knocked over, a car, swimming, a parachute
         if (free && g_age > 0.4) for (const Check& c : g_checks) if (c.moving && c.hash && Call().h(ped).yes(c.hash)) why = c.name;
-        if (ped.a != g_who.a || ped.b != g_who.b) why = "another character"; else if (Call().h(ped).b(true).yes(n_dead)) why = "dead"; else if (stop) why = "the stop key";
+        if (ped.a != g_who.a || ped.b != g_who.b) why = "another character"; else if (Call().h(ped).b(true).yes(n_dead)) why = "dead"; else if (stop) why = "the stop key"; else if (enter) why = "the button for getting into a car";
         else if (!why && moving && g_armed && g_age > 0.4 && !free) why = "moving"; else if (!why && st == -1) why = "CustomAnim refused, the reason is above";
         else if (!why && g_seen && g_lost > 0.1) why = "the game ended it";
         if (why) { mlog("stopped: %s", why); stop_emote(); }
@@ -491,7 +496,7 @@ void menu_start() {                                             // our page in t
     const auto hook = reinterpret_cast<pausenative::HostHook>(reinterpret_cast<void*>(GetProcAddress(one::host(), "EmoteHost_Hook")));
     mm::g_menu = menu_open; pk::start([](const char* t) { mlog("%s", t); }, [] { return raw_on(); }, [] { return g_raw_wheel ? "from the launcher" : g_raws ? "from the launcher, not used yet" : "from Windows"; });
     pausenative::pause_pad(pk::held, pk::name, pk::hide_all); ts_lb = [] { return (pk::held() & pk::LB) != 0; };
-    static std::atomic<int>* const row[] = {&g_volume_pct, &g_speed_pct, &g_move, &g_props, &g_npc_copy, &g_npc_random, &g_animal_copy, &g_animal_random, &g_stop_key, &g_stop_pad, &g_again_key, &g_again_pad};
+    static std::atomic<int>* const row[] = {&g_volume_pct, &g_speed_pct, &g_move, &g_props, &g_npc_copy, &g_npc_random, &g_animal_copy, &g_animal_random, &g_npc_react, &g_stop_key, &g_stop_pad, &g_again_key, &g_again_pad};
     pausenative::pause_start(EwGame(), hook, [](int id) { return row[id]->load(); }, [](int id, int v) { *row[id] = v; SetEvent(g_save); }, [](const char* t) { mlog("%s", t); });
 }
 }
@@ -506,7 +511,7 @@ vise_status_t VISE_CALL wheel_start(const vise_host_api_v1* host, vise_plugin_in
 #endif
     using namespace ew; g_module = me;
     if (!vise_host_compatible(host) || !info || !one::host()) return VISE_ERR_ABI_MISMATCH;      // only our own loader can start this
-    *info = {sizeof(*info), VISE_ABI_MAJOR, VISE_ABI_MINOR, sv("mimi's emotes"), sv("1.1.1"), sv("mimi")};
+    *info = {sizeof(*info), VISE_ABI_MAJOR, VISE_ABI_MINOR, sv("mimi's emotes"), sv("1.2.1"), sv("mimi")};
     g_host = host;
     g_dir = one::g_data;
     load_settings(); load_list(); load_last();
@@ -514,7 +519,7 @@ vise_status_t VISE_CALL wheel_start(const vise_host_api_v1* host, vise_plugin_in
     n_ped = resolve("PLAYER::PLAYER_PED_ID"); n_foot = resolve("PED::IS_PED_ON_FOOT"); n_dead = resolve("PED::IS_PED_DEAD_OR_DYING");
     for (Check& c : g_checks) c.hash = resolve(c.name);
     g_save = CreateEventW(nullptr, FALSE, FALSE, nullptr); g_snd_new = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    nw_start(); menu_start(); pp::start(); npc::start(); guns::start(reinterpret_cast<int (*)(uint32_t, const uint8_t*, uint32_t, void*, void**)>(reinterpret_cast<void*>(GetProcAddress(one::host(), "EmoteHost_Hook"))));
+    nw_start(); menu_start(); pp::start(); npc::start(); react::start(); guns::start(reinterpret_cast<int (*)(uint32_t, const uint8_t*, uint32_t, void*, void**)>(reinterpret_cast<void*>(GetProcAddress(one::host(), "EmoteHost_Hook"))));
     if (host->register_tick(host->ctx, on_tick, nullptr, &g_tick) != VISE_OK) return VISE_ERR_INTERNAL;
     raw_on();
     HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -529,7 +534,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     using namespace ew;
     if (host && host->unregister_tick && g_tick.id) host->unregister_tick(host->ctx, g_tick);
     if (nw_on.exchange(false)) { nw_up = false; RT_reset(); ts_remove(); Sleep(50); RT_uninstall(); }
-    npc::stop(); mm::uninstall(); pausenative::pause_stop(); raw_off();
+    react::trying(false); npc::stop(); mm::uninstall(); pausenative::pause_stop(); raw_off();
     g_stop = true; SetEvent(g_save); SetEvent(g_snd_new); PostThreadMessageW(g_hook_tid, WM_QUIT, 0, 0);
     for (HANDLE& t : g_threads) if (t) { WaitForSingleObject(t, 2000); CloseHandle(t); t = nullptr; }
 }

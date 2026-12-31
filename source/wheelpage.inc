@@ -8,6 +8,7 @@ void (*nw_mark)(int) = nullptr; std::atomic<long long> nw_wheel_t{-10000};      
 void nw_watch(bool vis) {                                    // every tick: should Q ever not lead to our page, the log says why, once for each reason
     static unsigned told = 0; static bool was = false; if (vis != was) { was = vis; ts_forget(); } if (!vis) return;
     if (const int m = ts_missed(); m && !(told >> m & 1)) { told |= 1u << m; mlog("Q did not lead to EMOTES: %s", m == 1 ? "the wheel counts as closed" : m == 2 ? "its page is not known" : "you are in a vehicle"); }
+    static int seen = 0; if (const int b = ts_backups(); b != seen) { if (!seen) mlog("EMOTES came up the second way: the tabs went from ITEMS to WEAPONS"); seen = b; }
 }
 bool nw_on_foot();
 void nw_start() {
@@ -45,6 +46,12 @@ __declspec(noinline) int nw_steps(long long now, uint32_t d, bool fresh) {      
     was = d; if (now - nw_raw_t < 200 || now - nw_wheel_t.load() < 200) pend = 0; else if (pend && now - pend_t >= 60) { move += pend; pend = 0; }      // one notch, one press = one page
     return move;
 }
+void nw_lost() {                                              // the wheel is open and still our page is not found: say why, and try the drawing hook again
+    static long long from = 0, next = 0; static int told = 0; const long long t = now_ms(); if (t < next) return; next = t + 250;
+    if (!ws::good && !ws_init(EwGame())) { static bool once = false; if (!once) { once = true; mlog("EMOTES tab: the wheel's state cannot be read here"); } return; }
+    if (!ws::open_app()) { from = 0; return; } if (!from) from = t; if (t - from < 700 || told >= 6) return; from = t + 5000; ++told;
+    char why[160]; const bool again = RT_retry(why, sizeof why); mlog("EMOTES tab: the wheel is open but our page is not found: %s%s", why, again ? ", trying again" : "");
+}
 void nw_tick() {
     static bool tried = false; static int state = 0;          // 0 not attached, 1 attached, 2 page found
     if (!state) { if (!RT_attach()) { if (!tried) { tried = true; mlog("EMOTES tab: could not attach yet"); } return; } state = 1; mlog("EMOTES tab: attached to the game's menu"); }
@@ -53,10 +60,12 @@ void nw_tick() {
     if (vis) pk::held();                                       // so we know what was used to open the wheel
     if (!vis && nw_seen) { nw_seen = false; if (nw_mark && !nw_good) { nw_mark(2); nw_good = true; } }
     if (state == 1) {
-        if (!RT_find()) return;                               // our wheel file is not in use (yet)
+        if (!RT_find()) { nw_lost(); return; }                // our wheel file is not in use (yet)
         state = 2;
         const auto hook = reinterpret_cast<TsHook>(reinterpret_cast<void*>(GetProcAddress(one::host(), "EmoteHost_Hook")));
-        nw_on = ts_install(EwGame(), hook); mlog("EMOTES tab: page found, switch %s", nw_on.load() ? "ready" : "NOT ready");
+        static int tries = 0; static long long at = 0; if (now_ms() < at) { state = 1; return; }
+        nw_on = ts_install(EwGame(), hook); ++tries; if (tries < 3 || nw_on.load()) mlog("EMOTES tab: page found, switch %s", nw_on.load() ? "ready" : "NOT ready, trying again");
+        if (!nw_on.load()) { state = 1; at = now_ms() + (tries < 20 ? 1000 : 15000); return; }      // another mod may be busy there right now: never give up for good
     }
     if (!nw_on.load()) return;
     if (!ts_ok()) { static long long next = 0; if (now_ms() < next) return; next = now_ms() + 1000; RT_show(false); nw_up = nw_was = false; pk::hide_updown(false); if (!ws_init(EwGame())) return; }      // never for good

@@ -6,6 +6,7 @@
 // the spot, who runs away, fights, shoots, flies or swims does it dancing. For people the same ends it as for you with "Slide while emoting": being knocked over, a car, water, a parachute, death.
 // For animals only being knocked over and death. They get no task and nothing about them is changed.
 // crowd.inc does the posing. With all four off nothing of this runs.
+bool reacts(uint32_t id);                                        // react.inc: is this one busy reacting to you
 namespace npc {
 typedef uint8_t u8; typedef uint32_t u32; typedef uint64_t u64; using pp::V3;
 const u64 PLAYER = 0x73934974EDACB3CB;                              // IS_PED_A_PLAYER
@@ -25,8 +26,9 @@ std::wstring state_file() { return one::g_cache + L"npc-state.txt"; }
 void put(const char* s) { DWORD w; HANDLE f = CreateFileW(state_file().c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr); if (f != INVALID_HANDLE_VALUE) { WriteFile(f, s, DWORD(strlen(s)), &w, nullptr); CloseHandle(f); } }
 void trying(bool on) { if (on == g_trying || (on && g_fine)) return; g_trying = on; put(!on ? "ok\r\n" : g_again ? "again\r\n" : "trying\r\n"); }
 void start() {                                                // once, when the game starts
-    if (!g_npc_copy && !g_npc_random && !g_animal_copy && !g_animal_random) return; const std::wstring other = one::g_cache + L"crowd-state.txt"; bool twice = false;
+    const bool any = g_npc_copy || g_npc_random || g_animal_copy || g_animal_random; const std::wstring other = one::g_cache + L"crowd-state.txt"; bool twice = false;
     for (const std::string& s : {pp::slurp(state_file()), pp::slurp(other)}) { g_again = g_again || !s.compare(0, 6, "trying"); twice = twice || !s.compare(0, 5, "again") || !s.compare(0, 3, "off"); }
+    if (!any) { if (g_again || twice) { put("ok\r\n"); DeleteFileW(other.c_str()); } g_again = false; return; }      // all off, so whoever switches one on later starts afresh
     if (!g_again && !twice) return; if (!twice) { mlog("npcs: the game stopped while they began to dance last time, one more try"); return; }
     g_npc_copy = 0; g_npc_random = 0; g_animal_copy = 0; g_animal_random = 0; g_again = false; SetEvent(g_save); put("ok\r\n"); DeleteFileW(other.c_str()); mlog("npcs: the game stopped twice while they began to dance, the switches are off now");
 }
@@ -59,6 +61,9 @@ bool seated(u32 id) {
     for (int i = 0; i < n; ++i) out = out || st[i] >> 16 == 2; if (!out) return true;
     for (Rest& r : g_outs) if (r.id == id && g_now - r.until < 3) { if (g_now < r.until) return true; r.until = g_now - .01; return false; } for (Rest& r : g_outs) if (g_now - r.until >= 3) { r = {id, g_now + .7}; return true; } g_outs.push_back({id, g_now + .7}); return true;
 }
+// IS_PED_GETTING_INTO_A_VEHICLE (142146630) first looks for the vehicle part (47) of whoever it is asked about: without one, as with everybody on foot, it says no and is done.
+// With one it reads on in part 46 without looking whether that is there. The game's placeholders for people in cars lack it, and the game crashes. So those are not asked, or taken
+bool whole(u32 id) { const u64 a = part(id, 0x47, 0x470); if (!a) return true; const u64 b = part(id, 0x46, 0x460), who = sr::get<u64>(a + 8) & ~15ull, does = b ? sr::get<u64>(b + 0x650) : 0; u32 t; return who && does && sr::read(who + 0x9C, &t, 4) && sr::read(does + 0x10, &t, 4); }
 bool beast(u64 ped) { const u32 k = sr::get<u32>(sr::get<u64>(ped + 0x20) + 0x264); return k && k != 0xF6A70676; }      // an animal: what IS_PED_HUMAN looks at, the kind of being in the ped's model
 bool owned(u64 ped) {                                         // a script holds this one: SET_ENTITY_AS_MISSION_ENTITY hangs its note (number in G_OWN) on the ped (140CB5900), +18 has a bit for each kind of note. In doubt yes
     const u32 k = sr::get<u32>(u64(EwGame()) + G_OWN, 99); u32 bits; return !g_notes || k > 0x3D || !sr::read(ped + 0x18 + (k >> 5) * 4ull, &bits, 4) || (bits >> (k & 31) & 1);
@@ -90,7 +95,8 @@ bool look_up() {                                              // is everything h
         C3[56] = {0xE8,0xB3,0xC5,0xC5,0x02,0xF6,0x80,0xC0,0x03,0x00,0x00,0x04,0x75,0x12,0x89,0xF0,0x48,0x83,0xC4,0x28,0x5F,0x5E,0xC3,0x31,0xF6,0xEB,0xF3,0x40,0xB6,0x01,0xEB,0xEE,0x48,0x63,0x88,0xB8,0x03,0x00,0x00,0x48,0x85,0xC9,0x7E,0xE2,0x48,0xFF,0xC9,0x31,0xD2,0x44,0x0F,0xB7,0x84,0x90,0x52,0x03},
         K[19] = {0x48,0x85,0xC0,0x74,0x13,0x48,0x8B,0x40,0x20,0x8B,0x88,0x64,0x02,0x00,0x00,0x48,0x83,0xC4,0x38}, K2[17] = {0x85,0xC9,0x0F,0x95,0xC2,0x81,0xF9,0x76,0x06,0xA7,0xF6,0x0F,0x95,0xC0,0x20,0xD0,0xC3};
     const auto is = [](u32 at, const u8* w, size_t n) { return gm::same(at, w, u32(n)); }; g_police = is(R_LAW, L, 72) && is(R_LAW2, L2, 9); g_notes = is(R_EXT, E, 24) && is(R_OWN, O, 6) && G_OWN; if (!g_police || !g_notes) mlog("npcs: cannot tell the police (%d %d)", g_police, g_notes);
-    if (!is(R_CAR, C, 72) || !is(R_SEAT + 9, C2, 27) || !is(R_STATE, C3, 56) || !is(R_HUMAN, K, 19) || !is(R_KIND, K2, 17)) { mlog("npcs: the game's code differs, they stay as they are"); return false; }
+    const int off = !is(R_CAR, C, 72) ? 1 : !is(R_SEAT + 9, C2, 27) ? 2 : !R_STATE || !is(R_STATE + 5, C3 + 5, 51) ? 3 : !is(R_HUMAN, K, 19) ? 4 : !is(R_KIND, K2, 17) ? 5 : 0;      // [3]: a call comes first, VISE 1.1 and later lead it through a guard of theirs
+    if (off) { mlog("npcs: the game's code differs (%d), they stay as they are", off); return false; }
     return n_dead && g_checks[0].hash;
 }
 
@@ -98,7 +104,7 @@ bool look_up() {                                              // is everything h
 bool yes(const Handle& h, u64 n) { return Call().h(h).yes(n); }
 enum { YES, DEAD, NOT_NOW };
 int may(const Handle& h, u32 id, bool animal) {               // asked again and again while one dances
-    if (Call().h(h).b(true).yes(n_dead)) return DEAD; if (animal) return yes(h, g_checks[0].hash) ? NOT_NOW : YES; if (seated(id)) return NOT_NOW;      // [0]: knocked over
+    if (Call().h(h).b(true).yes(n_dead)) return DEAD; if (animal) return yes(h, g_checks[0].hash) ? NOT_NOW : YES; if (seated(id) || !whole(id)) return NOT_NOW;      // [0]: knocked over
     for (const Check& c : g_checks) if (c.moving && c.hash && yes(h, c.hash)) return NOT_NOW; return YES;                               // the four that end your own emote while you slide
 }
 void rest(u32 id, double s) { for (Rest& r : g_rest) if (r.id == id || r.until < g_now) { r = {id, g_now + s}; return; } if (g_rest.size() < 512) g_rest.push_back({id, g_now + s}); }      // leave this one alone for a while
@@ -139,7 +145,7 @@ bool g_kinds[2];                                                // people, anima
 int count(bool animal) { int n = 0; for (const One& o : g_on) n += o.animal == animal; return n; }
 bool full(bool animal) { return count(animal) >= MOST[animal] || int(g_on.size()) >= crowd::capacity(); }
 void watch(size_t i, const Pool& p, V3 me, double dt) {       // one of those who dance
-    One& o = g_on[i]; const u64 ped = ped_of(p, o.id); V3 at; if (!g_kinds[o.animal] || !ped || !place(ped, at)) return leave(i, 0);
+    One& o = g_on[i]; const u64 ped = ped_of(p, o.id); V3 at; if (!g_kinds[o.animal] || !ped || !place(ped, at)) return leave(i, 0); if (reacts(o.id)) return leave(i, 1);
     const float far_ = pp::len(at - me); if (far_ > reach(o.cop) + SLACK || (passed(at, me) && (far_ > ENTER || count(o.animal) >= MOST[o.animal] - 4)) || !street(ped, o.id)) return leave(i, 1);
     const u32 turn = 3 + u32(g_on.size()) / 12; if ((g_step + i) % turn) return give(o);
     if (may(o.h, o.id, o.animal)) return leave(i, .1);        // knocked over, in a car and so on: when that is over they dance again
@@ -151,7 +157,7 @@ void scan(const Pool& p, V3 me) {                             // everybody the g
     g_queue.clear(); static std::vector<u32> gen; gen.resize(p.n); if (!sr::read(p.gen, gen.data(), p.n * 4ull)) return;
     for (u32 k = 0; k < p.n; ++k) {
         u32 id; const u64 a = ped_at(p, k, gen[k], id); V3 at; if (!a || !kind(a)) continue; const bool animal = beast(a); if (!g_kinds[animal] || !street(a, id) || !place(a, at)) continue;
-        const float d = pp::len(at - me); if (d >= std::max(g_reach, LAW)) continue; const bool cop = !animal && law(id); if (d >= reach(cop) || passed(at, me) || resting(id) || (!animal && seated(id))) continue;
+        const float d = pp::len(at - me); if (d >= std::max(g_reach, LAW)) continue; const bool cop = !animal && law(id); if (d >= reach(cop) || passed(at, me) || resting(id) || reacts(id) || (!animal && (!whole(id) || seated(id)))) continue;
         g_queue.push_back({id, worth(at, me) * (cop ? .5f : 1.f), animal, cop});
     }
     std::sort(g_queue.begin(), g_queue.end(), [](const Cand& a, const Cand& b) { return a.d > b.d; });      // taken from the back
@@ -181,10 +187,10 @@ void tick(double dt) {
     if (off || dark) { g_have_was = false; g_vel = {}; g_speed = 0; g_reach = ENTER; leave_all(); frame(dt); return; }
     if (g_engine && !crowd::ready()) { g_engine = false; leave_all(); mlog("npcs: the animation player does not take them any more"); }
     if (!g_engine) {
-        if (g_now < g_ask) return; if (g_asked < 0) { g_asked = g_now; trying(true); }
+        if (g_now < g_ask) return; if (g_asked < 0) g_asked = g_now;
         crowd::start(EwGame(), reinterpret_cast<crowd::HostHook>(reinterpret_cast<void*>(GetProcAddress(one::host(), "EmoteHost_Hook"))), [](const char* t) { mlog("%s", t); });
         if (!crowd::ready() || crowd::capacity() < 1) { if (g_now - g_asked > 20) { g_ask = g_now + 2; if (!g_told) { g_told = true; trying(false); mlog("npcs: the animation player does not take them yet"); } } return; }
-        g_engine = true; g_ready_at = g_now; mlog("npcs: up to %d can dance", crowd::capacity());
+        g_engine = true; g_ready_at = g_now; trying(true); mlog("npcs: up to %d can dance", crowd::capacity());
     }
     travel(at, dt);
     if (g_playing) { if (g_clock_of != g_file) { g_clock_of = g_file; g_clock = 0; } const float t = pp::clip_time(); if (t >= 0) g_clock = t; }

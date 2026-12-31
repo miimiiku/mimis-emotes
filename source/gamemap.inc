@@ -65,4 +65,15 @@ bool same(uint32_t rva, const void* want, uint32_t n) {
     uint8_t b[96]; if (!rva || n > 96 || !g_game || !look(g_game + rva, b, n)) return false; if (fits(rva, b, want, n)) return true;
     if (!known(rva) || !jump_here(g_game + rva)) return false; if (n > 16) memcpy(b, want, 16); return n <= 16 || fits(rva, b, want, n);      // another mod sits at its start, what follows is right
 }
+// Mods and launchers patch the start of a function in many ways, and some patch a call or jump further in. What counts is that the place is right:
+// one of the game's own calls still goes there, or what comes after the first 16 bytes is the code we know.
+bool sure(uint32_t rva) {
+    if (!rva || !g_game) return false; int k = -1; for (int i = 0; i < N; ++i) if (g_at.v[i] == rva) { k = i; break; } if (k < 0) return false;
+    MEMORY_BASIC_INFORMATION m; if (!VirtualQuery(g_game + rva, &m, sizeof m) || m.State != MEM_COMMIT || !(m.Protect & 0xF0) || (m.Protect & PAGE_GUARD)) return false;
+    if (g_moved) return true;                                          // it was found by its fingerprints a moment ago
+    for (int i = 0; i < NS; ++i) { const Sig& s = kSig[i]; if (s.of != k || s.text) continue; uint8_t b[256]; if (uint64_t(s.home) + s.n > g_size || !look(g_game + s.home, b, s.n)) continue;
+        if (s.dist >= 0) { int32_t d; memcpy(&d, b + s.dist, 4); if (matches(b, s) && s.home + s.dist + 4 + s.after + d + s.add == rva) return true; continue; }
+        if (s.home != rva || s.n < 24) continue; const uint8_t *w = kBytes + s.at, *e = w + s.n; bool good = true; for (uint32_t j = 16; j < s.n && good; ++j) good = b[j] == w[j] || !bit(e, j); if (good) return true; }
+    return false;
+}
 }

@@ -1,4 +1,4 @@
-# Mimi's Emotes (UPDATE 1.1.1)
+# Mimi's Emotes (UPDATE 1.2.1)
 
 ![Mimi's Emotes](thumbnail.png)
 
@@ -27,6 +27,10 @@ Settings are in the pause menu > Settings > mimi's emotes (last one in the list)
 
 **NPCs do random emotes:** every NPC near you does a different one, off by default
 
+**NPCs react to emotes (experimental):** people near you turn and look, film you, cheer or dance along, and once in a while one gets mad and wants to fight. off by default
+
+React and the other two NPC options can't be on together, turning one on turns the other off
+
 **Animals copy your emote:** same thing but for dogs, birds, fish and more, off by default
 
 **Animals do random emotes:** same as the NPC one but for animals, off by default
@@ -45,10 +49,38 @@ Unzip it and drop mimis-emotes.asi in your mods folder, In VODKA that's Mods > F
 ## How to use
 Hold Tab, press Q until you're on EMOTES, then pick one. Press Z to stop
 
+Next to a car? Press F (Y or triangle on controller) to stop the emote, then get in like normal
+
 ## How to remove
 Close the game, then delete mimis-emotes.asi and the mimis-emotes folder next to it inside mods folder
 
 ## Changelog
+**mimi's emotes 1.2.1**
+
+Hotfix
+- Fixed the settings page missing for some people, works together with More Outfits now
+- Fixed NPC emotes not working at all with newer versions of VISE, Tequila comes with one
+- Fixed NPC emotes not working until you did an emote yourself
+- Fixed the NPC options turning themselves off for some people
+- Fixed the EMOTES tab showing up but not opening with Q or RB for some people
+- Gets along better with Kerosene, ViceHook and other mods
+
+**mimi's emotes 1.2.0**
+
+New (experimental)
+- NPCs react to emotes: people near you look at you, film, take selfies, cheer or dance along, and rarely one gets mad and wants to fight. Off by default, turn it on in the settings. It's experimental, so expect some weird moments
+- Idea by sharilyn1, thank you!
+- Only one can be on at a time: react, or the copy / random emotes options
+
+New
+- F, Y or triangle stops the emote so you can get in a car
+- Songs start faster
+
+Bug fixes
+- Fixed the EMOTES tab showing up but not opening, it could get stuck like that after the game crashed or closed while loading
+- Fixed sliding, props and NPC emotes not working for some people
+- Fixed a crash with NPCs copying your emote
+
 **mimi's emotes 1.1.1**
 - Not tied to a game version anymore
 - Fixed the mod turning itself off and saying "another version", even when it worked before
@@ -106,6 +138,10 @@ If something here is yours and the credit is wrong or missing, open an [issue](.
 **Source not known, taken from BadAssEmotes (4):** Markiplier, Penguin, Thanos, Thicc
 
 </details>
+
+Names of the game's own NPC animations: [VISE](https://github.com/letilav0/VISE) (MIT)
+
+Idea for "NPCs react to emotes": sharilyn1
 
 MP3 player: [minimp3](https://github.com/lieff/minimp3) (CC0)
 

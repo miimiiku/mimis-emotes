@@ -79,6 +79,8 @@ u64 two(float a, float b) { u32 x, y; memcpy(&x, &a, 4); memcpy(&y, &b, 4); retu
 bool has(u64 h) { static auto* f = reinterpret_cast<int (*)(u64)>(reinterpret_cast<void*>(GetProcAddress(one::host(), "EmoteHost_HasNative"))); return f && f(h); }
 void start() {                                                // the game functions are looked up in one go: EmoteHost does that only once
     std::vector<u64> need(std::begin(props::HASH), std::end(props::HASH)); for (u64 x : {COORDS, MOVE, TURN, FREEZE, AHEAD}) need.push_back(x); std::vector<u64> h = need; for (u64 x : {LODFAR, GLOW, BONE_AT, GROUND, DARK, SCENE}) h.push_back(x); for (u64 x : NPC) if (x != COORDS) h.push_back(x); for (u64 x : {0x4A3021953243129Dull, 0x32F80E5ECB9E97D7ull}) h.push_back(x);      // the last two: do you aim, do you shoot, for guns.inc
+    for (u64 x : {0xEEACAC53A52DC2BFull, 0xF8453B7B0E991B7Bull, 0xC7E07B7D44331FF4ull, 0x9959D871B7A60E03ull, 0x516322E6F37A93FDull, 0xDB77266A4B13AB46ull, 0xA837DD93CB2953EEull,
+        0x7F07AEBCA854B5CFull, 0xB0D524675C56D663ull, 0x1F7B846F1396CA14ull, 0xFF376882F3C34D19ull, 0x37863328D6A1C331ull}) h.push_back(x);      // react.inc
     auto* add = reinterpret_cast<int (*)(const u64*, int)>(reinterpret_cast<void*>(GetProcAddress(one::host(), "EmoteHost_AddNatives"))); if (!add) return; add(h.data(), int(h.size())); c_dark = has(DARK); c_scene = has(SCENE);
     const std::string was = slurp(state_file());
     if (!was.compare(0, 5, "again") || !was.compare(0, 3, "off")) { put("off\r\n"); mlog("props are off: the game stopped while making one last time. Delete props-state.txt to try again"); return; }

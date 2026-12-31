@@ -15,7 +15,7 @@ enum : u32 { H_APP = 0x2C790E9C, H_ROOT = 0xAAE9639C, H_STATE = 0x8A0C3AE7,
 inline u8* G = nullptr; inline volatile bool good = false; inline volatile LONG strikes = 0;      // strikes: impossible values in a row from the script's object
 inline bool rd(u64 p, void* o, size_t n) { return sr::read(p, o, n); }
 template <class T> inline T get(u64 p) { return sr::get<T>(p); }
-inline bool code(u32 rva, const void* want, size_t n) { return gm::same(rva, want, u32(n)); }
+inline bool code(u32 rva, const void* want, size_t n) { return gm::same(rva, want, u32(n)) || gm::sure(rva); }
 // the game's hash tables: one byte of tag per entry, 16 entries a group
 inline volatile u32 src_at = 0, app_at = 0;        // hints: group * 16 + entry, list index
 inline u64 source(u32 name) {
@@ -68,11 +68,11 @@ inline bool open_app() {                           // the game's own list of run
     for (u32 i = 0; i < n; ++i) if (i != c && get<u32>(a + i * 16ull) == H_APP) { const bool y = up(get<u64>(a + i * 16ull + 8)); if (y || c >= n || get<u32>(a + c * 16ull) != H_APP) app_at = i; if (y) return true; }
     return false;
 }
-// Should that list not know of a wheel that has been on screen for a while, the screen is believed. Asked once a tick by ts_tick; never after the list has known it in the same showing, so closing is noticed as fast as ever.
+// Should that list not know of a wheel that has been on screen for a while, the screen is believed. Asked once a tick by ts_tick. Once the list has known it in the same showing it takes longer, so closing is noticed as fast as ever.
 inline volatile bool by_screen = false;
 inline void watch(bool app, bool vis, u64 t) {
-    static bool known = false; static u64 from = 0; if (!vis) { known = false; from = 0; by_screen = false; return; } if (app) { known = true; by_screen = false; return; }
-    if (known) return; if (!from) from = t; if (t - from > 600) by_screen = good;
+    static bool known = false; static u64 from = 0; if (!vis) { known = false; from = 0; by_screen = false; return; } if (app) { known = true; from = 0; by_screen = false; return; }
+    if (!from) from = t; if (t - from > (known ? 1200u : 600u)) by_screen = good;
 }
 inline bool open() { return by_screen || open_app(); }
 } // namespace ws

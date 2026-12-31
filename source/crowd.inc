@@ -140,6 +140,15 @@ bool step_in() {
     if (g_in) return true; void* a = way(CA_DRIVERS)->load(); void* b = way(CA_COMPOSE)->load(); if (!a || !b || a == kIn[0] || b == kIn[1]) return false;
     crowd_next_drivers = a; crowd_next_compose = b; std::atomic_thread_fence(std::memory_order_seq_cst); way(CA_DRIVERS)->store(kIn[0]); way(CA_COMPOSE)->store(kIn[1]); return g_in = true;
 }
+// CustomAnim puts its two hooks in when the player dances for the first time. The others may be asked to dance before that, so then we have it done: by CustomAnim's own function (+3A70, null = fine),
+// on a thread of its own as CustomAnim does it, while this one waits. Twice at the most: it counts its tries and gives up for good after eight, and the player's own emotes need them too
+std::atomic<const char*> g_why{nullptr}; const char* const NOT_RUN = "it did not come back";
+DWORD WINAPI prime_it(void*) { g_why = reinterpret_cast<const char* (*)()>(g_ca + 0x3A70)(); return 0; }
+void prime() {
+    static int tries = 0; static ULONGLONG next = 0; const ULONGLONG t = GetTickCount64(); if (tries >= 2 || t < next) return; static const uint8_t F[19] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x55, 0x57, 0x56, 0x53, 0x48, 0x81, 0xEC, 0x08, 0x01, 0x00, 0x00};
+    uint8_t b[19]; ++tries; next = t + 15000; if (!sr::read(uint64_t(g_ca) + 0x3A70, b, 19) || std::memcmp(b, F, 19)) { tries = 2; return; }
+    g_why = NOT_RUN; HANDLE h = CreateThread(nullptr, 0, prime_it, nullptr, 0, nullptr); if (!h) return; WaitForSingleObject(h, 1500); CloseHandle(h); if (const char* w = g_why) say("the animation player's hooks did not go in: ", w);
+}
 bool start(void* game, HostHook, void (*log)(const char*)) {
     if (g_ready || g_dead) return g_ready; g_log = log; g_game = static_cast<uint8_t*>(game); g_ca = reinterpret_cast<uint8_t*>(one::anim()); if (!g_game || !g_ca) return false;
     static const struct { uint8_t who; uint32_t at; uint8_t n, b[24]; } sig[] = {      // CustomAnim's two doors up to the jump through the pointer, its writer, and the game's way from a ped to its skeleton
@@ -147,9 +156,9 @@ bool start(void* game, HostHook, void (*log)(const char*)) {
         {0, 0x3A10, 13, {0x53, 0x48, 0x83, 0xEC, 0x40, 0x4C, 0x89, 0xCB, 0x48, 0x85, 0xC9, 0x75, 0x13}}, {0, 0x3A1D, 15, {0x49, 0x89, 0xD9, 0x48, 0x83, 0xC4, 0x40, 0x5B, 0x48, 0xFF, 0x25, 0xC4, 0x19, 0x05, 0x00}},
         {1, G_PED, 24, {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85, 0xC0, 0x74, 0x1E, 0x48, 0x89, 0xC6, 0x48, 0x8B, 0x00, 0xBA, 0x59, 0x16}},
         {1, G_SKEL, 24, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8, 0x43, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0, 0x74, 0x1E, 0x48, 0x8B, 0x88, 0x70, 0x01, 0x00}}};
-    for (auto& s : sig) { uint8_t b[24]; if (s.who ? !gm::same(s.at, s.b, s.n) : !sr::read(uint64_t(g_ca) + s.at, b, s.n) || std::memcmp(b, s.b, s.n)) { g_dead = true; say("off, ", s.who ? "the game's code differs here" : "this CustomAnim is a different build"); return false; } }
+    for (auto& s : sig) { uint8_t b[24]; if (s.who ? !gm::same(s.at, s.b, s.n) && !gm::sure(s.at) : !sr::read(uint64_t(g_ca) + s.at, b, s.n) || std::memcmp(b, s.b, s.n)) { g_dead = true; say("off, ", s.who ? "the game's code differs here" : "this CustomAnim is a different build"); return false; } }
     { static const uint8_t own[8] = {0x48, 0x8B, 0x81, 0xD8, 0x00, 0x00, 0x00, 0xC3}; uint8_t b[8]; g_owner = G_OWNER && sr::read(uint64_t(g_game) + G_OWNER, b, 8) && !std::memcmp(b, own, 8); }
-    if (!way(CA_DRIVERS)->load() || !way(CA_COMPOSE)->load()) return false;                                                       // CustomAnim's hooks are not in yet
+    if (!way(CA_DRIVERS)->load() || !way(CA_COMPOSE)->load()) { prime(); if (!way(CA_DRIVERS)->load() || !way(CA_COMPOSE)->load()) return false; }      // CustomAnim's hooks are not in yet
     const std::string s = was(); if (!s.compare(0, 5, "again") || !s.compare(0, 3, "off")) { put("off\r\n"); g_dead = true; say("off: the game stopped while people danced last time. Delete crowd-state.txt to try again"); return false; }
     if (!s.compare(0, 6, "trying")) { g_again = true; say("the game stopped while people danced last time, one more try"); }
     if (!g_shelf) g_shelf = new Shelf[MAX]; if (!g_l) g_l = new Loader; return g_ready = true;

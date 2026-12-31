@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh <1.0|1.1.0|1.1.1> [released mimis-emotes.asi]
+# build.sh <1.0|1.1.0|1.1.1|1.2.0|1.2.1> [released mimis-emotes.asi]
 # Builds that version and checks it is byte for byte the released one. Everything lands in out/<version>/.
 #   KIT=folder made by kit.sh (default: kit/ next to this script)
 #   PACK_ONLY=1  no Microsoft files needed: skips the DLL build and takes the DLL out of the released file
@@ -8,11 +8,13 @@ set -euo pipefail
 unset CXX CL _CL_ LINK INCLUDE LIB CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH COMPILER_PATH GCC_EXEC_PREFIX CCC_OVERRIDE_OPTIONS SOURCE_DATE_EPOCH CDPATH PYTHONPATH PYTHONHOME   # these change what the tools do
 [ -z "${KIT:-}" ] || KIT=$(realpath -m "$KIT")
 V=${1:-}; ASI=${2:-}; [ -z "$ASI" ] || { [ -f "$ASI" ] || { echo "$ASI not found"; exit 1; }; ASI=$(realpath "$ASI"); }; cd "$(dirname "$(realpath "$0")")"
-PLAYER=9f0947e3a83663c7c9d0c1dc9b7789b02cb04b92f9253dd0db917a74d7b33aaf       # customanim.asi, the same in all three
+PLAYER=9f0947e3a83663c7c9d0c1dc9b7789b02cb04b92f9253dd0db917a74d7b33aaf       # customanim.asi, the same in all of them
 case $V in
 1.0)   S=versions/1.0/source;   STAMP=0x6b2d26cc; DLL=eea61591e4d8d4977e209053196f470ea1768db061fbf2adf4ac42bc6f0aee63; ALL=02dd9ee8a76a684f251de2b688d1c0c4f1075edbe16ac01cfa262369a6b9cae8;;
 1.1.0) S=versions/1.1.0/source; STAMP=0x6b2e5ac3; DLL=cebaf000ab8158b9c624c99ae0f5e7f4209c3e9b3f32b366e03f7c8e4ef68d6c; ALL=33370f55afe068113a4293ae4f5ca7ce43b27c9ce3f961939947ca6d815215b8;;
-1.1.1) S=source;                STAMP=0x6b2f137b; DLL=8d620d616ba83a2c7c4ebbf8b7c9c68e6c3a0a5f276fd2463362b914b223009f; ALL=f7538b3ac501eed32a49eb97a251755d6fd77d52c7cae00701aa39fa8402ff16;;
+1.1.1) S=versions/1.1.1/source; STAMP=0x6b2f137b; DLL=8d620d616ba83a2c7c4ebbf8b7c9c68e6c3a0a5f276fd2463362b914b223009f; ALL=f7538b3ac501eed32a49eb97a251755d6fd77d52c7cae00701aa39fa8402ff16;;
+1.2.0) S=versions/1.2.0/source; STAMP=0x6b359b37; DLL=38080c4fe337f9a460d603687f23a52580aa46514d96e0d20e6efdc49304fbf7; ALL=76fea96b233b3f2c2e6f20499c3f7d77968420707b0864643f9e188902430f14;;
+1.2.1) S=source;                STAMP=0x6b361c00; DLL=f3af6e28f1d654c03a24f6ce009db93156012fc4bed875d769d260ece73adb66; ALL=f4a43e59a6a91a2fbfdd9742146670cdeee6e887a0eb6679eb341a3c72efacc2;;
 *) sed -n '2,5s/^# *//p' "${0##*/}"; exit 1;;
 esac
 BAD=0; check() { if [ "$(sha256sum <"$1" | cut -d' ' -f1)" = "$2" ]; then echo "SAME       $1"; else echo "DIFFERENT  $1"; BAD=1; fi; }

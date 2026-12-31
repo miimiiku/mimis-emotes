@@ -34,7 +34,7 @@ void say(const char* f, ...) {
 }
 #define more(...) (g_loud ? say(__VA_ARGS__) : void())                  // only with log=1 in settings.ini
 void hello() {                                                          // the one line in the console; everything else goes to log.txt
-    static const char t[] = "\r\nthanks for using my mod - mimi :)  v1.1.1\r\n\r\n"; DWORD w = 0;
+    static const char t[] = "\r\nthanks for using my mod - mimi :)  v1.2.1\r\n\r\n"; DWORD w = 0;
     HANDLE h = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h != INVALID_HANDLE_VALUE) { WriteFile(h, t, sizeof t - 1, &w, nullptr); CloseHandle(h); return; }
     h = GetStdHandle(STD_OUTPUT_HANDLE); if (h && h != INVALID_HANDLE_VALUE) WriteFile(h, t, sizeof t - 1, &w, nullptr);      // no window: the launcher may collect the text
@@ -91,7 +91,9 @@ u32 handler_start(const u8* page, size_t at, u32 base) {               // the st
         if (s + 24 <= at) { const u8* b = page + s; size_t i = 0; while (i < 9 && (b[i] == 0x55 || b[i] == 0x53 || b[i] == 0x56 || b[i] == 0x57 || (b[i] == 0x41 && b[i + 1] >= 0x54 && b[i + 1] <= 0x57 && ++i))) ++i;
             const size_t sub = b[i] == 0x48 && b[i + 1] == 0x83 && b[i + 2] == 0xEC ? 4 : b[i] == 0x48 && b[i + 1] == 0x81 && b[i + 2] == 0xEC ? 7 : 0;
             if (i && sub && b[i + sub] == 0x83 && b[i + sub + 1] == 0x79 && b[i + sub + 2] == 0x10 && !b[i + sub + 3]) return base + u32(s);
-            if (s >= 2 && b[-1] == 0xCC && (b[-2] == 0xCC || b[-2] == 0xC3)) return 0; }            // another function starts here
+            if (s >= 2 && b[-1] == 0xCC && (b[-2] == 0xCC || b[-2] == 0xC3)) {                    // a function starts here: ours with another mod's jump on it, or another one
+                if (b[0] == 0xE9 || (b[0] == 0xFF && b[1] == 0x25) || (b[0] == 0x48 && b[1] == 0xB8)) for (size_t j = 5; j < 20; ++j) if (b[j] == 0x83 && b[j + 1] == 0x79 && b[j + 2] == 0x10 && !b[j + 3]) return base + u32(s);
+                return 0; } }
         if (s < 16) break;
     }
     return 0;
@@ -152,7 +154,9 @@ bool vise() {
 // Does this code lead away right at its start? Then *to is where, and the result how many bytes the jump takes. 0: no.
 u32 leads_away(const u8* f, u64* to) {
     u8 b[14]; if (!rd(f, b, 14)) return 0; u64 t = 0; u32 n = 0;
-    if (b[0] == 0xE9) { int32_t r; memcpy(&r, b + 1, 4); t = u64(f) + 5 + int64_t(r); n = 5; } else if (b[0] == 0xFF && b[1] == 0x25) { int32_t r; memcpy(&r, b + 2, 4); if (!rd(f + 6 + r, &t, 8)) return 0; n = r ? 6 : 14; } else if (b[0] == 0x48 && b[1] == 0xB8 && b[10] == 0xFF && b[11] == 0xE0) { memcpy(&t, b + 2, 8); n = 12; } else return 0;
+    if (b[0] == 0xE9) { int32_t r; memcpy(&r, b + 1, 4); t = u64(f) + 5 + int64_t(r); n = 5; } else if (b[0] == 0xFF && b[1] == 0x25) { int32_t r; memcpy(&r, b + 2, 4); if (!rd(f + 6 + r, &t, 8)) return 0; n = r ? 6 : 14; } else if ((b[0] & 0xFE) == 0x48 && (b[1] & 0xF8) == 0xB8 && (b[0] == 0x48 ? b[10] == 0xFF && b[11] == (0xE0 | (b[1] & 7)) : b[10] == 0x41 && b[11] == 0xFF && b[12] == (0xE0 | (b[1] & 7)))) { memcpy(&t, b + 2, 8); n = b[0] == 0x48 ? 12 : 13; }      // mov any register, address; jmp to it
+    else if (b[0] == 0x48 && b[1] == 0xFF && b[2] == 0x25) { int32_t r; memcpy(&r, b + 3, 4); if (!rd(f + 7 + r, &t, 8)) return 0; n = r ? 7 : 15; } else if (b[0] == 0xEB) { t = u64(f) + 2 + int64_t(int8_t(b[1])); n = 2; }
+    else if (b[0] == 0x68 && b[5] == 0xC7 && b[6] == 0x44 && b[7] == 0x24 && b[8] == 4 && b[13] == 0xC3) { u32 lo, hi; memcpy(&lo, b + 1, 4); memcpy(&hi, b + 9, 4); t = u64(hi) << 32 | lo; n = 14; } else return 0;
     MEMORY_BASIC_INFORMATION m; if (!t || !VirtualQuery(reinterpret_cast<void*>(t), &m, sizeof m) || m.State != MEM_COMMIT || !(m.Protect & 0xF0)) return 0; if (to) *to = t; return n;
 }
 bool next_ok(const Behind& h, const u8* b) { for (int i = 0; i < h.steal; ++i) if (b[i] != h.next[i] && !(gm::g_moved && h.rip && i >= h.rip && i < h.rip + 4)) return false; return true; }
@@ -163,6 +167,23 @@ bool same_code(const u8* g, u32 rva, const u8* want, u32 n) {
     if (const Behind* h = vise() ? behind(rva) : nullptr) return !memcmp(want, h->head, n < h->n ? n : h->n) && rd(g + rva + h->n, b, h->steal) && (next_ok(*h, b) || b[0] == 0xE9);
     for (u32 i = k; i < n; ++i) if (b[i] != want[i] && b[i] != 0x90 && b[i] != 0xCC) return false; return true;
 }
+// How long is the instruction at p, and where in it is a 4 byte distance (0 = none)? Only what functions start with; 0 = not known, or a jump we do not move.
+u32 op_length(const u8* p, u32* dist) {
+    u32 i = 0; bool wide = false, small_ = false; *dist = 0; const auto modrm = [&](u32 imm) -> u32 { const u8 m = p[i++]; const u8 mod = m >> 6, rm = m & 7; if (mod != 3 && rm == 4) { const u8 s = p[i++]; if (!mod && (s & 7) == 5) i += 4; } if (!mod && rm == 5) { *dist = i; i += 4; } else if (mod == 1) ++i; else if (mod == 2) i += 4; return i + imm; };
+    while (p[i] == 0x66 || p[i] == 0xF2 || p[i] == 0xF3) small_ |= p[i++] == 0x66; if ((p[i] & 0xF0) == 0x40) wide = (p[i++] & 8) != 0; const u8 o = p[i++]; const u32 imm = small_ ? 2 : 4;
+    if ((o >= 0x50 && o <= 0x5F) || o == 0x90) return i; if (o == 0x68) return i + 4; if (o == 0x6A) return i + 1; if (o == 0xE8) { *dist = i; return i + 4; } if (o >= 0xB8 && o <= 0xBF) return i + (wide ? 8 : imm); if (o >= 0xB0 && o <= 0xB7) return i + 1;
+    if (o < 0x40 && (o & 7) < 4) return modrm(0); if (o == 0x63 || (o >= 0x84 && o <= 0x8B) || o == 0x8D || (o >= 0xD0 && o <= 0xD3)) return modrm(0); if (o == 0x80 || o == 0x83 || o == 0xC0 || o == 0xC1 || o == 0xC6 || o == 0x6B) return modrm(1); if (o == 0x81 || o == 0xC7 || o == 0x69) return modrm(imm);
+    if (o == 0xF6 || o == 0xF7) return modrm((p[i] >> 3 & 7) < 2 ? (o == 0xF6 ? 1 : imm) : 0); if (o == 0xFF && ((p[i] >> 3 & 7) < 3 || (p[i] >> 3 & 7) == 6)) return modrm(0);
+    if (o == 0x0F) { const u8 q = p[i++]; if (q == 0x1F || q == 0x10 || q == 0x11 || q == 0x28 || q == 0x29 || q == 0x57 || q == 0x6E || q == 0x6F || q == 0x7E || q == 0x7F || q == 0xAF || q == 0xEF || q == 0xB6 || q == 0xB7 || q == 0xBE || q == 0xBF || (q >= 0x40 && q <= 0x4F) || (q >= 0x90 && q <= 0x9F)) return modrm(0); return 0; }
+    if (o == 0xC5) { const u8 q = p[++i]; ++i; if (q == 0x10 || q == 0x11 || q == 0x28 || q == 0x29 || q == 0x57 || q == 0x6E || q == 0x6F || q == 0x7E || q == 0x7F || q == 0xEF) return modrm(0); }
+    return 0;
+}
+// Code at f that is not what we know, though the place is right (gm::sure): ours goes first, and what stood there goes on from t. Whole instructions, at least 5 bytes; distances in them are set right. 0 = cannot be done.
+u32 carry(const u8* f, u8* t) {
+    u8 b[48]; if (!rd(f, b, sizeof b)) return 0; u32 n = 0; while (n < 5) { u32 d; const u32 l = op_length(b + n, &d); if (!l || n + l > 24) return 0; memcpy(t + n, b + n, l);
+        if (d) { int32_t r; memcpy(&r, b + n + d, 4); const int64_t far_ = int64_t(r) + (f - t); if (far_ != int32_t(far_)) return 0; r = int32_t(far_); memcpy(t + n + d, &r, 4); } n += l; }
+    return n;
+}
 // Writes 8 bytes of code. With VISE around it may be changing the protection of the same page in this very moment: then once more, and the page stays writable so we never lock it out.
 bool write8(u8* f, u64 v) {
     for (int k = 0; k < 20; ++k) { DWORD old; if (!VirtualProtect(f, 8, PAGE_EXECUTE_READWRITE, &old)) return false;
@@ -171,15 +192,21 @@ bool write8(u8* f, u64 v) {
 }
 u8* far_jump(u8* o, u64 to) { const u8 j[6] = {0xFF, 0x25, 0, 0, 0, 0}; memcpy(o, j, 6); memcpy(o + 6, &to, 8); return o + 14; }
 bool put_jump(u8* f, u8* s) { u64 v; if (!rd(f, &v, 8)) return false; const int32_t rel = int32_t(s - (f + 5)); u8* p = reinterpret_cast<u8*>(&v); p[0] = 0xE9; memcpy(p + 1, &rel, 4); return write8(f, v); }
+// Ours in front of whatever is there now. Only for places that are certain.
+int hook_over(u32 rva, void* to, void** tramp) {
+    u8* f = G + rva; if (!pool() || g_used + 96 > POOL) return 0; u8* s = g_pool + g_used; u8* t = s + 16; u64 there = 0; far_jump(s, u64(to));
+    if (leads_away(f, &there)) far_jump(t, there); else { const u32 n = carry(f, t); if (!n) return 0; far_jump(t + n, u64(f + n)); }
+    g_used += 96; *tramp = t; if (!put_jump(f, s)) return 0; more("hook at +%08X goes before what somebody else put there", rva); return 1;
+}
 // The hook where somebody else may sit already. Lock is held. 1 = in, 0 = refused, -1 = nothing special here, the usual way will do.
 int hook_beside(u32 rva, const u8* want, u32 steal, void* to, void** tramp) {
     u8* f = G + rva; const Behind* h = vise() ? behind(rva) : nullptr; u8 cur[32]; if (g_used + 96 > POOL) return 0;
-    if (h) { u8* at = f + h->n; for (int k = 0; k < 5 && !same_code(G, rva, want, steal); ++k) Sleep(10);      /* VISE may be writing its jump right now */ if (!same_code(G, rva, want, steal) || !rd(at, cur, h->steal) || !next_ok(*h, cur) || !pool()) return 0;
+    if (h) { u8* at = f + h->n; for (int k = 0; k < 5 && !same_code(G, rva, want, steal); ++k) Sleep(10);      /* VISE may be writing its jump right now */ if (!same_code(G, rva, want, steal) || !rd(at, cur, h->steal) || !next_ok(*h, cur) || !pool()) return gm::sure(rva) && leads_away(f, nullptr) ? hook_over(rva, to, tramp) : 0;
         u8* s = g_pool + g_used; g_used += 96; u8* o = s; memcpy(o, h->pre, h->npre); o += h->npre; *o++ = 0x48; *o++ = 0x81; *o++ = 0xC4; memcpy(o, &h->frame, 4); o += 4; memcpy(o, h->pop, h->npop); o += h->npop; far_jump(o, u64(to));
         u8* t = s + 48; o = t; memcpy(o, h->head, h->n); o += h->n; memcpy(o, cur, h->steal);
         if (h->rip) { int32_t d; memcpy(&d, cur + h->rip, 4); const int64_t far_ = int64_t(d) + (at - o); if (far_ != int32_t(far_)) return 0; d = int32_t(far_); memcpy(o + h->rip, &d, 4); }
         far_jump(o + h->steal, u64(at + h->steal)); *tramp = t; if (!put_jump(at, s)) return 0; more("hook at +%08X sits behind VISE's part", rva); return 1; }
-    u64 there = 0; if (!rd(f, cur, steal) || gm::fits(rva, cur, want, steal)) return -1; if (!leads_away(f, &there) || !same_code(G, rva, want, steal) || !pool()) return 0;      // somebody else's jump: ours goes first and hands on to it
+    u64 there = 0; if (!rd(f, cur, steal) || gm::fits(rva, cur, want, steal)) return -1; if (!leads_away(f, &there) || !same_code(G, rva, want, steal) || !pool()) return gm::sure(rva) ? hook_over(rva, to, tramp) : 0;      // somebody else's jump: ours goes first and hands on to it
     u8* s = g_pool + g_used; g_used += 96; far_jump(s, u64(to)); far_jump(s + 16, there); *tramp = s + 16; if (!put_jump(f, s)) return 0; more("hook at +%08X goes before another mod's", rva); return 1;
 }
 // Moves the first `steal` bytes (checked against `want`, no rip-relative code allowed in them) and sends the function to `to`.
@@ -206,24 +233,25 @@ bool hook(u32 rva, const u8* want, u32 steal, void* to, void** tramp) {
     return ok;
 }
 
-// Which wheel file the game gets: 0 = full (tab and emote page), 1 = tab only, 2 = the game's own. If the game died while loading or
-// first opening our wheel, the next start goes one step down. ui-state.txt holds "<level> <loading|opening|ok|good>"; delete it to start over.
-bool g_proven = false; int g_level = 0; char g_state[16] = "";
+// Our wheel, always the whole of it. wheel-state.txt holds "<how many games in a row ended while it loaded or first opened> <loading|opening|ok|good>".
+// After three in a row one start goes without our wheel, the next one tries again: a game that was closed or crashed at a bad moment must never cost anybody the EMOTES tab for good.
+#include "wheelfall.h"
+bool g_proven = false; int g_falls = 0; char g_state[16] = "";
 void put_state(const char* s) {
     if (g_proven || !strcmp(g_state, s)) return;
-    snprintf(g_state, sizeof g_state, "%s", s); char b[32]; const int n = snprintf(b, sizeof b, "%d %s\r\n", g_level, s); DWORD w;
-    HANDLE f = CreateFileW((one::g_cache + L"ui-state.txt").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
+    snprintf(g_state, sizeof g_state, "%s", s); char b[32]; const int n = snprintf(b, sizeof b, "%d %s\r\n", g_falls, s); DWORD w;
+    HANDLE f = CreateFileW((one::g_cache + L"wheel-state.txt").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (f != INVALID_HANDLE_VALUE) { WriteFile(f, b, DWORD(n), &w, nullptr); CloseHandle(f); }
 }
 void serve_files() {
-    char b[33]{}, st[16] = ""; DWORD n = 0; int lv = 0;
-    HANDLE f = CreateFileW((one::g_cache + L"ui-state.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f != INVALID_HANDLE_VALUE) { ReadFile(f, b, 32, &n, nullptr); CloseHandle(f); if (sscanf(b, "%d %15s", &lv, st) >= 1 && lv >= 0 && lv <= 2) g_level = lv; }
-    g_proven = !strcmp(st, "good");                                     // opened and closed fine in an earlier game
-    if ((!strcmp(st, "loading") || !strcmp(st, "opening")) && g_level < 2) { say("last time the game stopped while %s our wheel file %d, going one step down", st, g_level); ++g_level; put_state("ok"); }
-    if (g_level == 2) { say("wheel files: off, the game keeps its own wheel"); return; }
-    const auto sr = servezmt::serve_start(G, g_level ? "ui/tab-only/" : "ui/", one::read, [](const char* m) { more("%s", m); if (servezmt::serve_hits(0) == 1 && !g_state[0]) put_state("loading"); }, EmoteHost_Hook);
-    say(sr == servezmt::OK ? "wheel files: ready (%s)" : "wheel files: not used (%s), the game keeps its own wheel", g_level ? "tab only" : "full");
+    char b[33]{}; DWORD n = 0;
+    HANDLE f = CreateFileW((one::g_cache + L"wheel-state.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f != INVALID_HANDLE_VALUE) { ReadFile(f, b, 32, &n, nullptr); CloseHandle(f); }
+    const wheelfall::Next w = wheelfall::next(b); g_falls = w.falls; g_proven = w.proven;
+    if (w.fell) { say("the last game ended while our wheel was loading or opening (%d in a row)", w.off ? 3 : w.falls); put_state("ok"); g_state[0] = 0; }
+    if (w.off) { say("wheel files: off for this one start, the next start tries again"); return; }
+    const auto sr = servezmt::serve_start(G, "ui/", one::read, [](const char* m) { more("%s", m); if (servezmt::serve_hits(0) == 1 && !g_state[0]) put_state("loading"); }, EmoteHost_Hook);
+    say(sr == servezmt::OK ? "wheel files: ready" : "wheel files: not used, the game keeps its own wheel");
     if (g_state[0]) g_state[0] = 0;
 }
 double now();
@@ -381,7 +409,7 @@ DWORD WINAPI boot(void*) {
     wchar_t id[60]; swprintf(id, 60, L"Local\\mimis-emotes-%lu", GetCurrentProcessId()); CreateMutexW(nullptr, FALSE, id); if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;      // a second copy of the file: the first one does it
     const bool ok = one::begin(g_me); MoveFileExW((one::g_data + L"log.txt").c_str(), (one::g_cache + L"log-before.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
     g_log = CreateFileW((one::g_data + L"log.txt").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, 0, nullptr); g_loud = GetPrivateProfileIntW(L"EmoteWheel", L"log", 0, (one::g_data + L"settings.ini").c_str()) != 0;
-    say("mimi's emotes 1.1.1"); if (ok) hello(); if (!ok) { std::wstring t = L"mimi's emotes can't start: "; for (const char* c = one::g_why; *c; ++c) t += wchar_t(*c); static std::wstring keep; keep = t + L".\n\nDownload the file again and put it in the mods folder."; tell("broken", (std::string(one::g_why) + ", nothing was changed").c_str(), keep.c_str()); return 0; }
+    say("mimi's emotes 1.2.1"); if (ok) hello(); if (!ok) { std::wstring t = L"mimi's emotes can't start: "; for (const char* c = one::g_why; *c; ++c) t += wchar_t(*c); static std::wstring keep; keep = t + L".\n\nDownload the file again and put it in the mods folder."; tell("broken", (std::string(one::g_why) + ", nothing was changed").c_str(), keep.c_str()); return 0; }
     if (one::g_carried) say("settings taken over from the older install in plugins\\EmoteWheel"); if (one::g_updated) say("updated");
     models::prepare();                                                  // files first, while the game is still getting ready
     static const u8 C[13] = {0x56,0x48,0x83,0xEC,0x30,0x48,0x8D,0x74,0x24,0x2C,0x48,0x89,0xF1};

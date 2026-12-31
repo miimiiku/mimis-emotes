@@ -83,10 +83,13 @@ bool ready() {
     bool same = nt->OptionalHeader.SizeOfImage >= 0xCD000; for (auto& s : sig) same = same && !std::memcmp(m + s.at, s.b, 16);
     if (!same) { mlog("move while emoting: this CustomAnim.asi is a different build"); return false; }
     void** iat = reinterpret_cast<void**>(m + R_KEY_IAT); DWORD old = 0;
-    if (*iat != reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetAsyncKeyState"))) { mlog("move while emoting: key check not found"); return false; }
-    g_key_real = reinterpret_cast<KeyFn>(*iat); g_iat = iat;
-    if (!VirtualProtect(iat, 8, PAGE_READWRITE, &old)) return false;
-    InterlockedExchangePointer(iat, reinterpret_cast<void*>(key_filter)); VirtualProtect(iat, 8, old, &old);
+    // Whoever sits in this place already (an overlay, a controller tool, Windows' own compatibility layer) is asked through ours, so it need not be Windows' own function.
+    // Without it only the keyboard ends the emote as before; the time of the dance, which the props, the others who dance and the song go by, does not hang on it.
+    if (*iat && VirtualProtect(iat, 8, PAGE_READWRITE, &old)) {
+        if (*iat != reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetAsyncKeyState"))) mlog("slide: another program is in the key check too, going through it");
+        g_key_real = reinterpret_cast<KeyFn>(*iat); g_iat = iat;
+        InterlockedExchangePointer(iat, reinterpret_cast<void*>(key_filter)); VirtualProtect(iat, 8, old, &old);
+    } else mlog("slide: the key check could not be changed, error %lu, the keyboard still ends emotes", GetLastError());
     g_ca = m; forward(m); pace_in(m); mlog("move while emoting is ready"); return true;
 }
 uint64_t g_air = 0;                                             // the loader's "is in the air" check
@@ -105,7 +108,7 @@ void reset() { far_is(-1); g_live = false; g_wr_t = 0; g_free = false; air(false
 void begin() { ready(); g_prev = nullptr; far_is(-1); }           // right before CustomAnim_Play
 void uninstall() {                                              // plugin shutdown
     pace(100); reset(); if (!g_ca) return; DWORD old = 0;
-    if (VirtualProtect(g_iat, 8, PAGE_READWRITE, &old)) { InterlockedExchangePointer(g_iat, reinterpret_cast<void*>(g_key_real)); VirtualProtect(g_iat, 8, old, &old); }
+    if (g_iat && VirtualProtect(g_iat, 8, PAGE_READWRITE, &old)) { InterlockedExchangePointer(g_iat, reinterpret_cast<void*>(g_key_real)); VirtualProtect(g_iat, 8, old, &old); }
     g_ca = nullptr;
 }
 void back(BYTE* p, float s) {                                   // p: a clip that is playing. Takes its time back by s seconds.

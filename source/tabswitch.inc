@@ -50,6 +50,14 @@ inline void settle(const ws::State& s, u64 t) {
     if (up) { if (s.page > 0) { drop(); at = count(s.page); } }
     else at = count(s.page);
 }
+// The backup. Whatever goes wrong above (another mod in the way, an event we never got, a state we read wrong): when the tabs on screen go from ITEMS to WEAPONS
+// while the wheel stays open, the player pressed Q or RB on ITEMS and should be on EMOTES now. Not right after we brought the page up or took it down ourselves.
+inline int scr = -1; inline u64 moved = 0, calm = 0;      // calm: closed a moment ago, maybe opened again, then the game starts over on WEAPONS by itself
+ inline volatile LONG backups = 0;
+inline void by_tabs(bool vis, u64 t) {
+    const int p = vis ? RT_stock_tab() : -1; const int from = scr; scr = p; if (p < 0 || up || from != 2 || p != 0 || t < calm || t - moved < 900 || !(foot || !RT_vehicle_tab())) return;
+    if (!ws::by_screen && !ws::open_app()) ws::by_screen = true; wheel = true; at = 2; up = true; ts_c_block = 1; slot = -1; scroll = 0; nfoc = nunf = 0; last = moved = t; InterlockedIncrement(&backups);
+}
 // true = keep it from the script. back/n: events to hand over afterwards
 inline bool event(const Ev& e, Ev* back, int& n) {
     n = 0;
@@ -62,9 +70,9 @@ inline bool event(const Ev& e, Ev* back, int& n) {
     bool hold = up;
     if (e.kind == SELECTED && e.name == TOINV) {
         if (up) {                                  // leaving: tell the script where the pointer went meanwhile
-            drop(); at = 0;
+            drop(); at = 0; moved = t;
             if (nfoc && foc[0].idx != u32(s.slot)) { for (int i = 0; i < nunf; ++i) back[n++] = unf[i]; for (int i = 0; i < nfoc; ++i) back[n++] = foc[i]; }
-        } else if (at == 1) { at = 2; up = true; ts_c_block = 1; slot = -1; scroll = 0; nfoc = nunf = 0; script_slot = -1; hold = false; }
+        } else if (at == 1) { at = 2; up = true; moved = t; ts_c_block = 1; slot = -1; scroll = 0; nfoc = nunf = 0; script_slot = -1; hold = false; }
         else at = at == 0 && !s.two ? 3 : 1;
         last = t;
     } else if (up) {
@@ -106,6 +114,7 @@ static void ts_remove() {
 inline bool (*ts_lb)() = nullptr;    // the host's own way to ask for the controller's wheel button
 static bool ts_ok() { return ts::armed && ws_ok(); }
 static void ts_foot(bool on) { ts::foot = on; }
+static int ts_backups() { return int(ts::backups); }
 static int ts_missed() { return int(ts::missed); }
 static void ts_forget() { ts::missed = 0; }
 static bool ts_page_up() { return ts::up; }
@@ -117,7 +126,7 @@ static TsHeld ts_held() { return {}; }
 template <class Held> static void ts_tick(Held button) {
     using namespace ts; if (!armed) return;
     const bool app = ws::open_app(); const u64 t = GetTickCount64(); ws::watch(app, RT_wheel_visible(), t); const bool op = app || ws::by_screen; if (op && !up) ws::compare(t); const ws::State s = op ? ws::state() : ws::State{false, false, -1, -1};
-    if (!op && !wheel && !ts_c_block) return;          // closed: done
+    const bool vis = RT_wheel_visible(); { static bool was = false; if (was && !app) calm = t + 1000; was = app; } if (!op && !wheel && !ts_c_block && !vis) { scr = -1; return; }          // closed: done
     const bool held = !op && wheel && up ? bool(button) : false;
     AcquireSRWLockExclusive(&mu);
     if (op && !wheel && s.ok) begin(s);
@@ -127,6 +136,7 @@ template <class Held> static void ts_tick(Held button) {
         up = false; wheel = false; closed = t;     // keep the equip guard for a moment, the script may still be busy
     }
     if (!wheel && ts_c_block && t - closed > 400) ts_c_block = 0;
+    by_tabs(vis, t);
     ReleaseSRWLockExclusive(&mu);
 }
 // Tab or LB. Only for the host's convenience; pass the game's own answer if the player moved the control.

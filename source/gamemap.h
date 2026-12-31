@@ -14,6 +14,7 @@ extern uint8_t* g_game;
 template <uint32_t K> constexpr const uint32_t& place() { static_assert(index(K) >= 0, "not in the table, see map/gen.py"); return g_at.v[index(K)]; }
 inline uint32_t at(uint32_t known) { const int i = index(known); return i < 0 ? 0 : g_at.v[i]; }      // for tables
 bool same(uint32_t rva, const void* want, uint32_t n);                  // is this the code we know at this place (rva as AT() gives it). Distances to other places in it may differ once things have moved
+bool sure(uint32_t rva);                                                // code elsewhere in the game still leads here, or enough of the code here is what we know: the place is right, whatever somebody did to its first bytes
 template <class... T> bool all(T... rva) { return ((rva != 0) && ...); }
 }
 #define AT(known) gm::place<known>()

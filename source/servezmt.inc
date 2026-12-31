@@ -59,7 +59,7 @@ inline Result serve_start(uint8_t* game, const char* dir, ReadFn get, LogFn log,
         if (!ok) { if (b) VirtualFree(b, 0, MEM_RELEASE); say("view file %ls is missing or changed (want %u bytes, got %u): the game keeps its own", k.name, k.nsize, uint32_t(s.size())); if (i) continue; return BAD_FILE; }
         DWORD o; VirtualProtect(b, n + 64, PAGE_READONLY, &o); g_len[i] = n; g_new[i] = b;
     }
-    if (!g_at && !gm::same(RVA, kCode, sizeof kCode)) { say("view files: game code at %ls+%X is not the expected one (first byte %02X): stock wheel stays", L"game", RVA, at[0]); return BAD_CODE; }
+    if (!g_at && !gm::same(RVA, kCode, sizeof kCode) && !(host && gm::sure(RVA))) { say("view files: game code at %ls+%X is not the expected one (first byte %02X): stock wheel stays", L"game", RVA, at[0]); return BAD_CODE; }
     if (host) { g_on = true; if (g_host || host(RVA, kCode, 5, reinterpret_cast<void*>(&detour), reinterpret_cast<void**>(&g_orig))) { g_host = true; g_at = at; return OK; } g_on = false; return BAD_CODE; }
     if (!g_orig) {
         uint8_t* s = nullptr; SYSTEM_INFO si; GetSystemInfo(&si); const uintptr_t g = si.dwAllocationGranularity, a = reinterpret_cast<uintptr_t>(at) & ~(g - 1);

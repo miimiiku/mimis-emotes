@@ -2,11 +2,11 @@
 // No VISE, no overlay: the game's own category list, page builder, row factory, list code and label lookup do the work.  every function we call or
 // hook and both stock records are byte-checked (vtables, attribute keys and the row pool pointer are plain addresses).
 //   pause_start(EmoteHost_Game(), EmoteHost_Hook, get, set, logfn)   once, as early as the game image is there; true = the rows will be in the menu
-//     int  get(int id)              what the row shows when the page opens     id 0 = volume 0..100, id 1 = speed 50..150, id 2 = slide 0/1, id 3 = props 0/1, 4-7 = NPCs copy, NPCs random, animals copy, animals random 0/1, id 8 = stop keys, up to three Windows key codes, one a byte, lowest first (nonsense: shows Z)
-//                                                                            id 9 = controller buttons, a bit mask (nonsense: B), named by pause_pad's second function
+//     int  get(int id)              what the row shows when the page opens     id 0 = volume 0..100, id 1 = speed 50..150, id 2 = slide 0/1, id 3 = props 0/1, 4-7 = NPCs copy, NPCs random, animals copy, animals random 0/1, id 8 = NPCs react 0/1, id 9 = stop keys, up to three Windows key codes, one a byte, lowest first (nonsense: shows Z)
+//                                                                            id 10 = controller buttons, a bit mask (nonsense: B), named by pause_pad's second function
 //   bool pause_listening()          any thread, cheap: true while a key row waits (until a choice, 8 s, or the page/Settings closes)
 //   bool pause_key(int vk, down)    any thread, every key down and up while listening. true = taken, hide it from the game, its repeats and release too. Esc = keep the old choice
-//                                   the new keys go out through set(8, keys) on the game's UI thread, one menu frame later; buttons through set(9, mask)
+//                                   the new keys go out through set(9, keys) on the game's UI thread, one menu frame later; buttons through set(10, mask)
 //   pause_pad(buttons, name, hide)  before pause_start: u32 buttons() = held now, name(mask, text, size), hide() = called every menu frame while the game must not see the controller
 //     void set(int id, int value)   the player changed it in the menu (game UI thread, also while paused: only store it, save the file elsewhere)
 //   pause_poll()                    optional, any tick: hands over a change if the game's change event was missed; one flag test while Settings is closed
@@ -67,9 +67,9 @@ static const u32 &kVtNumber = AT(0x61CAD60), &kVtBool = AT(0x61CAE80), &kVtList 
 struct Desc { void* member; void* parent; void* value; }; struct List { u32 cap, count; void** rows; u32 title, order; u8 shown; };
 struct Label { u32 hash; const char* text; };
 static const Label kText[] = {{0xE307E001u, "Emotes"}, {0xE307E002u, "Emote volume"}, {0xE307E008u, "Emote speed"}, {0xE307E003u, "Slide while emoting"},
-    {0xE307E005u, "Show props"}, {0xE307E00Bu, "NPCs copy your emote"}, {0xE307E00Cu, "NPCs do random emotes"}, {0xE307E00Du, "Animals copy your emote"}, {0xE307E00Eu, "Animals do random emotes"}, {0xE307E006u, "Stop emote key"}, {0xE307E007u, "Controller stop button"},
-    {0xE307E009u, "Last emote key"}, {0xE307E00Au, "Controller last emote button"}, {0xE307E004u, "mimi's emotes"}};      // 0 section on our own page, 1-12 rows, 13 category name and fallback section
-enum { ROWS = 12, NUMBERS = 2, KEYROW = 8, KEYROWS = 4, CAT = 13 };      // rows 0-1 are numbers, 2-7 On/Off, 8-11 wait for keys (always last on the page): stop, last emote; the odd ones for controller buttons, the last two may be "Not set" (0)
+    {0xE307E005u, "Show props"}, {0xE307E00Bu, "NPCs copy your emote"}, {0xE307E00Cu, "NPCs do random emotes"}, {0xE307E00Du, "Animals copy your emote"}, {0xE307E00Eu, "Animals do random emotes"}, {0xE307E00Fu, "NPCs react to emotes"}, {0xE307E006u, "Stop emote key"}, {0xE307E007u, "Controller stop button"},
+    {0xE307E009u, "Last emote key"}, {0xE307E00Au, "Controller last emote button"}, {0xE307E004u, "mimi's emotes"}};      // 0 section on our own page, 1-13 rows, 14 category name and fallback section
+enum { ROWS = 13, NUMBERS = 2, KEYROW = 9, KEYROWS = 4, CAT = 14 };      // rows 0-1 are numbers, 2-8 On/Off, 9-12 wait for keys (always last on the page): stop, last emote; the odd ones for controller buttons, the last two may be "Not set" (0)
 // The key row is a list of three: 0 and 2 = PRESS A KEY, 1 = the key's name in the middle, so left and right both start it. Label of key vk = KEY_TEXT + vk, KEY_TEXT itself = PRESS A KEY.
 enum : u32 { KEY_TEXT = 0xE307E100u, KEY_CONV = 0xE307E0F0u, PAD_PRESS = 0xE307E0F8u, NOT_SET = 0xE307E0F9u, NEW_PRESS = 0xE307E0FAu, NONE = 0xFFFFFFFFu, COMBO_TEXT = 0xE307E200u, STOCK_CONV = 0xD614855Du, SHOW_KEY = 1, SHOW_PRESS = 2 };      // STOCK_CONV: the dictionary the copied list row uses
 enum : u32 { IDLE = 0, LISTEN = 1, PICKED = 2, CANCELLED = 3, LISTEN_MS = 8000, GUARD_MS = 150, QUIET_MS = 400 };                       // g_state; what was picked is in g_pick
@@ -79,7 +79,7 @@ static u8* G; static GetFn g_get; static SetFn g_set; static LogFn g_log; static
 static std::atomic<u32> g_state{IDLE}, g_held{0}, g_pick{0}, g_chord{0}, g_which{0}; static std::atomic<u64> g_since{0};                                   // shared with the key threads; the rest of the key row lives on the UI thread
 static int g_bind[KEYROWS] = {'Z', 2, 0, 0}, g_index = -1; static u64 g_quiet; static u8* g_dict[KEYROWS]; static u32* g_label_slot[KEYROWS]; static u32 g_combo[KEYROWS]; static char g_combo_text[KEYROWS][8][96]; static u32 g_pad_skip, g_pad_acc;
 static u32 (*g_pad)(); static void (*g_pad_name)(u32, char*, size_t); static void (*g_pad_hide)();      static bool g_focus, g_enter, g_click;      // g_index: place of the first key row on the page, the second one follows it
-alignas(8) static volatile u32 g_val[ROWS];                          // the rows write here: [0] and [1] numbers, [2] to [7]: low byte = bool
+alignas(8) static volatile u32 g_val[ROWS];                          // the rows write here: [0] and [1] numbers, [2] to [8]: low byte = bool
 static std::atomic<int> g_seen[ROWS]; static std::atomic<bool> g_tab{false}; static bool g_tab_said;
 typedef int (*FinishFn)(u8*, int*); typedef void (*ChangedFn)(void*, void*); typedef const char* (*LabelFn)(void*, u32, u8); typedef void (*AddFn)(u8*, const u32*, u32, u32, u32); typedef u64 (*BuildFn)(u8*);
 static FinishFn o_finish; static ChangedFn o_changed; static LabelFn o_label; static BuildFn o_build; static void (*o_frame)(u8*); static void (*o_confirm)(u8*);
@@ -95,11 +95,14 @@ static const void* attr_find(Attr* a, u32 key) {
     const auto& n = kNumber[a->id]; return key == at<u32>(KEY_KIND) ? kSlider : key == at<u32>(KEY_MIN) ? &n.lo : key == at<u32>(KEY_MAX) ? &n.hi : key == at<u32>(KEY_STEP) ? &n.step : nullptr;
 }
 static const void* const kAttrVt[6] = {(const void*)&attr_none, (const void*)&attr_find, (const void*)&attr_none, (const void*)&attr_none, (const void*)&attr_none, (const void*)&attr_none};
-static Attr g_attr[ROWS] = {{kAttrVt, 0}, {kAttrVt, 1}, {kAttrVt, 2}, {kAttrVt, 3}, {kAttrVt, 4}, {kAttrVt, 5}, {kAttrVt, 6}, {kAttrVt, 7}, {kAttrVt, 8}, {kAttrVt, 9}, {kAttrVt, 10}, {kAttrVt, 11}}; alignas(16) static u8 g_rec[ROWS][0x40]; static struct { void* vt; void* rec; } g_member[ROWS];
+static Attr g_attr[ROWS] = {{kAttrVt, 0}, {kAttrVt, 1}, {kAttrVt, 2}, {kAttrVt, 3}, {kAttrVt, 4}, {kAttrVt, 5}, {kAttrVt, 6}, {kAttrVt, 7}, {kAttrVt, 8}, {kAttrVt, 9}, {kAttrVt, 10}, {kAttrVt, 11}, {kAttrVt, 12}}; alignas(16) static u8 g_rec[ROWS][0x40]; static struct { void* vt; void* rec; } g_member[ROWS];
 
 static int clampv(int id, int v) { if (id == KEYROW + 2) { if (v < 3 || v > 0xFFFFFF) return 0; for (int k = v; k; k >>= 8) if ((k & 0xFF) < 3 || (k & 0xFF) == VK_ESCAPE) return 0; return v; } if (id == KEYROW + 3) return v <= 0 ? 0 : v; if (id == KEYROW) { if (v < 3 || v > 0xFFFFFF) return 'Z'; for (int k = v; k; k >>= 8) if ((k & 0xFF) < 3 || (k & 0xFF) == VK_ESCAPE) return 'Z'; return v; } if (id > KEYROW) return v <= 0 ? 2 : v; if (id >= NUMBERS) return v != 0; const int lo = int(kNumber[id].lo), hi = int(kNumber[id].hi); return v < lo ? lo : v > hi ? hi : v; }
 static int now(int id) { return id >= NUMBERS ? (g_val[id] & 0xFF) != 0 : int(g_val[id]); }
-static void take(int id) { const int v = now(id); if (v == g_seen[id].load(std::memory_order_relaxed) || v != clampv(id, v)) return; if (g_seen[id].exchange(v) != v) g_set(id, v); }      // not for the key row
+static std::atomic<u32> g_redraw{0};                                  // On/Off rows we changed ourselves: h_frame sends them to the menu again
+static void take(int id) { const int v = now(id); if (v == g_seen[id].load(std::memory_order_relaxed) || v != clampv(id, v)) return; if (g_seen[id].exchange(v) == v) return; g_set(id, v);
+    if (v) for (int o : {4, 5, 8}) if (o != id && (id == 8 ? o != 8 : (id == 4 || id == 5) && o == 8) && g_val[o]) { g_val[o] = 0; g_redraw |= 1u << o; take(o); }      // people react, or they copy / do random ones: never both
+}      // not for the key row
 
 // Our number -> label dictionary in the game's converter table. Game UI thread only (page build), before the row that needs it exists.
 struct Conv { u32 key, pad; void* conv; }; struct Table { void* vt; Conv* list; u16 count, cap; };
@@ -175,6 +178,9 @@ static void h_frame(u8* o) {
     if (g_state.load() == LISTEN) { if (g_pad_hide) g_pad_hide(); pad_watch(); }                  // before the menu looks at its input
     o_frame(o); if (g_index < 0 || !o) return;
     if (!our_page(o)) { key_leave(); g_index = -1; g_focus = false; return; }      // the page was left
+    if (const u32 m = g_redraw.exchange(0)) for (int i = NUMBERS; i < KEYROW; ++i) if (m >> i & 1) {      // as key_show does; the rows stand right before the key rows
+        int* sel = reinterpret_cast<int*>(o + 0x1B70); const int keep = *sel, at_ = g_index - KEYROW + i; if (at_ < 0) continue; *sel = at_; reinterpret_cast<void (*)(void*)>(G + AT(0x23ACC70))(o); *sel = keep;
+    }
     if (key_commit()) { key_end(o); return; }
     u32 s = g_state.load(); if (s == LISTEN) {
         if (PAUSENATIVE_TICK() - g_since.load() >= LISTEN_MS) { if (g_state.compare_exchange_strong(s, IDLE)) key_end(o); return; }
@@ -247,9 +253,11 @@ inline bool pause_start(void* game, HostHook hook, GetFn get, SetFn set, LogFn l
     if (!gm::all(kVtList, kVtMemberEnum, kVtDict, REC_LIST, KEY_LMIN, KEY_LMAX, KEY_LSTEP, AT(0x74FA5C0))) { g_rows = KEYROW; say("settings: the game's list rows look different here, no key rows"); }
     bool tab = true; for (int i = 0; i < ALL_CODES; ++i) {
         const Code& c = kCode[i]; const u32 rva = gm::at(c.rva); if (rva && readable(G + rva, 16) && (gm::same(rva, c.b, 16) || (same && same(rva, c.b, 16)))) continue;
+        if (rva) { u8 b[24] = {}; const bool in = readable(G + rva, 24); if (in) memcpy(b, G + rva, 24); char l[200]; int n = snprintf(l, sizeof l, "settings: other code at +%X (here +%X):", c.rva, rva); for (int j = 0; j < 24 && in; ++j) n += snprintf(l + n, sizeof l - n, " %02X", b[j]); say(l); }
+        if (gm::sure(rva)) continue;                                       // somebody changed it, but it is the right place: we call it, or go before what is there
         char t[120]; snprintf(t, sizeof t, i < BASE_CODES ? "settings: game code at +%X is not the expected one, no menu rows" : i >= TAB_CODES ? "settings: game code at +%X is not the expected one, no key row" : "settings: game code at +%X is not the expected one, rows go to Audio", c.rva); say(t);
         if (i < BASE_CODES) return false; if (i >= TAB_CODES) g_rows = KEYROW; else tab = false; }
-    static const struct { u32 rva, name; u8 type; } R[ROWS] = {{REC_NUMBER, 0xCB0DB478, 6}, {REC_NUMBER, 0xCB0DB478, 6}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_LIST, 0x3C65DDF2, 14}, {REC_LIST, 0x3C65DDF2, 14}, {REC_LIST, 0x3C65DDF2, 14}, {REC_LIST, 0x3C65DDF2, 14}};
+    static const struct { u32 rva, name; u8 type; } R[ROWS] = {{REC_NUMBER, 0xCB0DB478, 6}, {REC_NUMBER, 0xCB0DB478, 6}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_BOOL, 0x3E8DB8DA, 0}, {REC_LIST, 0x3C65DDF2, 14}, {REC_LIST, 0x3C65DDF2, 14}, {REC_LIST, 0x3C65DDF2, 14}, {REC_LIST, 0x3C65DDF2, 14}};
     for (int i = 0; i < ROWS; ++i) {
         const u8* r = G + R[i].rva; const size_t len = i >= KEYROW ? 0x34 : 0x2C; if (!readable(r, len) || memcmp(r + 0x18, &R[i].name, 4) || r[0x1C] != R[i].type) { if (i >= KEYROW) { g_rows = KEYROW; say("settings: the stock list record differs, no key row"); break; } say("settings: a stock setting record differs, no menu rows"); return false; }
         void* a = &g_attr[i]; memset(g_rec[i], 0, sizeof g_rec[i]); memcpy(g_rec[i], r, len); memcpy(g_rec[i], &a, 8); memset(g_rec[i] + 0x10, 0, 8); if (i < NUMBERS) memcpy(g_rec[i] + 0x24, &kNumber[i].normal, 8);
